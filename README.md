@@ -2,6 +2,15 @@
   <img src="https://raw.githubusercontent.com/farbenbuilds/tachyon/main/misc/tachyon-banner.png" alt="tachyon banner">
 </p>
 
+<p align="center">
+  <a href="https://github.com/farbenbuilds/tachyon/actions/workflows/lint.yml"><img src="https://github.com/farbenbuilds/tachyon/actions/workflows/lint.yml/badge.svg" alt="Lint"></a>
+  <a href="https://github.com/farbenbuilds/tachyon/actions/workflows/test.yml"><img src="https://github.com/farbenbuilds/tachyon/actions/workflows/test.yml/badge.svg" alt="Test"></a>
+  <a href="https://github.com/farbenbuilds/tachyon/actions/workflows/autobahn.yml"><img src="https://github.com/farbenbuilds/tachyon/actions/workflows/autobahn.yml/badge.svg" alt="Autobahn"></a>
+  <a href="https://github.com/farbenbuilds/tachyon/actions/workflows/bench.yml"><img src="https://github.com/farbenbuilds/tachyon/actions/workflows/bench.yml/badge.svg" alt="Benchmarks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://ziglang.org/download/"><img src="https://img.shields.io/badge/zig-0.17.1-orange.svg" alt="Zig 0.17.1"></a>
+</p>
+
 # tachyon
 
 tachyon is a fast RFC 6455 WebSocket library for Zig 0.17.1. It targets the
