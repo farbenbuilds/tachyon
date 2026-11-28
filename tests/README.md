@@ -19,7 +19,7 @@ the generated zon2nix views, `flake.nix`, `flake.lock`, `src/`, `LICENSE`, and
 | `tests/error-test/` | `*_test.zig` | Error taxonomy, mappings, close-code policy, and classification helpers. |
 | `tests/backpressure-test/` | `*_test.zig` | Watermarks, admission, producer pause and resume, close, overflow, and reset. |
 | `tests/frame-test/` | `*_test.zig` | Frame facade, close codes, masking, write paths, and strict or negotiated RSV1. |
-| `tests/utf8-test/` | `*_test.zig` | Incremental UTF-8 validation and reader adaptation. |
+| `tests/utf8-test/` | `*_test.zig` | Incremental UTF-8 validation, reader adaptation, and a differential fuzz target. |
 | `tests/fragment-test/` | `*_test.zig` | Fragment accumulator, collector reads and policy, and compressed UTF-8 deferral. |
 | `tests/connection-test/` | `*_test.zig` | Connection core, control replies, close handling, limits, reads, writes, backpressure, and RSV1. |
 | `tests/stream-test/` | `*_test.zig` | Chunked reads, control interleaving, incremental UTF-8, close and error latches, writer ordering, masking, limits, watermark retries, and RSV1 state. |
@@ -73,6 +73,26 @@ kernel socket buffers.
 `zig build`. The published package excludes `tests/`, so this step requires a
 full repository checkout.
 
+## Deep Checks
+
+Run these opt-in steps from a full checkout on x86_64 Linux:
+
+```sh
+zig build fuzz             # replay the bundled corpus only
+zig build fuzz --fuzz=1M    # active fuzzing; omit =1M for interactive runs
+nix develop .#deep-check -c zig build valgrind -Dcpu=baseline --summary all
+zig build sanitize --summary all
+```
+
+Ordinary Debug and ReleaseSafe tests replay the bundled corpus as well. The
+active fuzz target compares two-chunk UTF-8 validation with `std.unicode` on up
+to 256 bytes. It does not exercise frame, compression, or handshake parsing.
+Valgrind runs the Debug suite; ThreadSanitizer runs the ReleaseSafe suite and
+only observes execution paths reached by those tests. The weekly and manual
+`deep-check.yml` workflow runs all three separately from the PR gate. On Zig
+0.17.1 a fuzz worker can fail without a nonzero build exit code; the workflow
+checks the run report and uploads the log and crash input on failure.
+
 ## Autobahn Integration
 
 `tests/autobahn-test/server.zig` is a repository-only executable echo fixture.
@@ -112,4 +132,4 @@ compression compliance claim.
    introduces a folder.
 6. Run `zig build test` and `zig fmt --check .` before review.
 
-Fuzzing and a full loopback echo suite remain future integration work.
+A full loopback echo suite remains future integration work.

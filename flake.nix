@@ -100,6 +100,9 @@
           }
           // pkgs.lib.optionalAttrs isLinux {
             musl = mkDevShell pkgsMusl;
+            deep-check = pkgs.mkShell {
+              packages = [zig pkgs.valgrind];
+            };
           };
       };
     };
