@@ -1,10 +1,7 @@
 # tachyon - CI/CD Pipeline
 
-Contract for the GitHub Actions workflows. The lint, test, Autobahn, and
-benchmark workflows are implemented in `.github/workflows/lint.yml`,
-`.github/workflows/test.yml`, `.github/workflows/autobahn.yml`, and
-`.github/workflows/bench.yml`. Releases are manual and tag-driven; there is no
-publish workflow.
+Contract for the GitHub Actions workflows. Releases are manual and tag-driven;
+there is no publish workflow.
 
 ## Workflows
 
@@ -14,6 +11,7 @@ publish workflow.
 | `.github/workflows/test.yml` | Pull request into `main` and push to `main` changing Zig or Zon files, `build.zig`, or workflows | Implemented. Native `zig build test --summary all` and `zig build check` plus an eight-target compile-only `cross-check` matrix. |
 | `.github/workflows/autobahn.yml` | Pull request into `main` and push to `main` changing Zig or Zon files, `build.zig`, or workflows | Implemented. Pinned Autobahn testsuite gate over the `tests/autobahn-test/` echo fixture, split into independent case groups with per-group report artifacts. |
 | `.github/workflows/bench.yml` | Manual dispatch and weekly schedule | Implemented. Builds the examples and benchmark tools, fetches and builds the comparison servers, runs the Node benchmark runner, and publishes the generated `benches/README.md` results and charts. |
+| `.github/workflows/deep-check.yml` | Manual dispatch and Mondays at 07:00 UTC | Runs bounded UTF-8 fuzzing, Debug tests under Valgrind, and ReleaseSafe tests under ThreadSanitizer. Not a PR gate. |
 
 ## Lint Pipeline
 
@@ -168,9 +166,9 @@ account.
 
 | Name | Use |
 | --- | --- |
-| `contents: read` | Checkout, lint, flake checks, test jobs, the Autobahn gate, and the benchmark workflow. |
+| `contents: read` | Checkout, lint, flake checks, test jobs, the Autobahn gate, benchmarks, and deep checks. |
 
-The lint, test, Autobahn, and benchmark workflows request `contents: read`.
+All workflows request `contents: read`.
 The Autobahn action uses the runner runtime token for artifact upload and needs
 no repository or environment secret. A manual release uses the maintainer's
 GitHub permissions, not a workflow token. No third-party registry credentials

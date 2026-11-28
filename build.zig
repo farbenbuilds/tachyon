@@ -94,6 +94,34 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&lib.step);
     check_step.dependOn(&test_debug.step);
     check_step.dependOn(&test_safe.step);
+
+    const fuzz_test = b.addTest(.{
+        .name = "tachyon-fuzz",
+        .root_module = testRootModule(b, target, .safe, zslay),
+        .filters = &.{"fuzz"},
+    });
+    const fuzz_step = b.step("fuzz", "Run fuzz tests; add --fuzz to generate inputs");
+    fuzz_step.dependOn(&b.addRunArtifact(fuzz_test).step);
+
+    const run_valgrind = b.addSystemCommand(&.{
+        "valgrind", "--error-exitcode=1", "--leak-check=full", "--track-origins=yes",
+    });
+    run_valgrind.addArtifactArg2(test_debug, .{});
+    const valgrind_step = b.step("valgrind", "Run the Debug suite under Valgrind Memcheck");
+    valgrind_step.dependOn(&run_valgrind.step);
+
+    const sanitize_module = testRootModule(b, target, .safe, zslay);
+    sanitize_module.sanitize_thread = true;
+    const sanitize_test = b.addTest(.{
+        .name = "tachyon-tsan",
+        .root_module = sanitize_module,
+        .use_llvm = true,
+    });
+    const sanitize_step = b.step("sanitize", "Run the ReleaseSafe suite under ThreadSanitizer");
+    const run_sanitize = b.addRunArtifact(sanitize_test);
+    run_sanitize.setEnvironmentVariable("TSAN_OPTIONS", "halt_on_error=1");
+    run_sanitize.has_side_effects = true;
+    sanitize_step.dependOn(&run_sanitize.step);
 }
 
 fn addExample(
