@@ -373,6 +373,13 @@ or queue failure still latches the send error. A close returned under
 either half is closed. `Split.read_frame` uses its write half as the sink;
 `read_frame_with` accepts another sink.
 
+The halves add no synchronization. When the read and write halves run on
+different threads or tasks, the caller must serialize every write-half access:
+application `write_frame` and `flush` calls plus the obligation sink passed to
+`read_frame`. The read half forwards automatic pong and close replies into
+`send_obligation`, which writes and flushes the same transmit state, so a sink
+shared with application writes needs the same caller lock.
+
 Storage is caller-owned and nothing allocates. `ReadStorage` holds
 `frame_buffer` for one inbound payload, `close_buffer` for a synthesized 1002
 reply, and a constructor-required `compose_buffer` that the read path never
@@ -425,7 +432,7 @@ policy, and the transmit queue still belong to zslay.
 | `tests/support.zig` | Shared fixtures and test-only protocol readers and writers. |
 | `tests/<category>-test/` | Unit coverage grouped by area: module, error, backpressure, frame, UTF-8, stream, pub/sub, fragment, connection, split, native stream, deflate, handshake, and upgrade. |
 | `tests/autobahn-test/server.zig` | Repository-only Autobahn echo fixture executable, built by the `autobahn-server` step and run by `.github/workflows/autobahn.yml`; not imported by `tests/main.zig`. |
-| `tests/<integration>-test/` | Autobahn fixture and workflow implemented under `tests/autobahn-test/`; a full loopback suite remains planned. |
+| `tests/<integration>-test/` | Autobahn fixture and workflow implemented under `tests/autobahn-test/`; small two-task loopback exchanges live in `tests/concurrency-test/`, and a full loopback echo suite remains future work. |
 | `examples/` | Opt-in echo servers and client; raw-frame echo behavior and full-checkout requirement documented in `examples/README.md`. |
 | `benches/load_test.zig` | Zig load generator for client handshakes, echo throughput, and per-second Msg/sec reporting. |
 | `benches/unmask.zig` | Zig unmask throughput benchmark over a 64 MiB payload. |
@@ -441,8 +448,10 @@ accept-token names from `src/upgrade.zig`. Treat the pair as one dependency
 unit rather than a strict ordering.
 
 The unit suite under `tests/` is current, and `tests/main.zig` is its only
-aggregator. The native-stream tests use an ephemeral loopback TCP pair through
-the caller's `std.Io`; they are the only loopback exception in the unit suite.
+aggregator. The native-stream tests and the concurrency tests use ephemeral
+loopback TCP pairs through the caller's `std.Io`; the concurrency tests run
+small two-task split, native echo, and asynchronous upgrade exchanges over
+those pairs. A full loopback echo suite remains future integration work.
 The Autobahn integration fixture and gate are implemented:
 `tests/autobahn-test/server.zig` is built by the `autobahn-server` step with
 `-Doptimize=ReleaseSafe` (a full checkout is required because the package

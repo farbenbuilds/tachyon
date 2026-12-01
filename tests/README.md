@@ -21,7 +21,7 @@ the generated zon2nix views, `flake.nix`, `flake.lock`, `src/`, `LICENSE`, and
 | `tests/frame-test/` | `*_test.zig` | Frame facade, close codes, masking, write paths, and strict or negotiated RSV1. |
 | `tests/utf8-test/` | `*_test.zig` | Incremental UTF-8 validation, reader adaptation, and a differential fuzz target. |
 | `tests/fuzz-test/` | `*_test.zig` | Handshake and upgrade parsing, deflate bounds and round trips, raw connection reads, message layers, and fragment-ordering state machines. |
-| `tests/concurrency-test/` | `*_test.zig` | Two-task split reads and writes, a native echo pair, and an asynchronous upgrade beside the client handshake. |
+| `tests/concurrency-test/` | `*_test.zig` | Two-task split reads and writes over loopback, a native echo pair, and an asynchronous upgrade beside the client handshake. |
 | `tests/fragment-test/` | `*_test.zig` | Fragment accumulator, collector reads and policy, and compressed UTF-8 deferral. |
 | `tests/connection-test/` | `*_test.zig` | Connection core, control replies, close handling, limits, reads, writes, backpressure, and RSV1. |
 | `tests/stream-test/` | `*_test.zig` | Chunked reads, control interleaving, incremental UTF-8, close and error latches, writer ordering, masking, limits, watermark retries, and RSV1 state. |
@@ -153,4 +153,5 @@ compression compliance claim.
    introduces a folder.
 6. Run `zig build test` and `zig fmt --check .` before review.
 
-A full loopback echo suite remains future integration work.
+The concurrency tests cover small two-task loopback exchanges; a full loopback
+echo suite remains future integration work.

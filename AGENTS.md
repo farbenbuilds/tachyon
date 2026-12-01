@@ -234,6 +234,9 @@ contain no test blocks; do not add tests back to `src/`.
   bounds and round trips, raw connection reads, message layers, and fragment
   ordering; ThreadSanitizer reaches the two-task split, native echo, and
   asynchronous upgrade tests in `tests/concurrency-test/`.
+- Loopback coverage exists in `tests/native-stream-test/` and as small
+  two-task exchanges in `tests/concurrency-test/`. A full loopback echo suite
+  remains future integration work.
 
 ## Security and Protocol Rules
 
