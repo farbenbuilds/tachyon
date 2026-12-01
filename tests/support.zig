@@ -60,6 +60,59 @@ pub fn fuzz_seed(comptime parts: []const FuzzSeedPart) []const u8 {
     return &seed;
 }
 
+/// Connection option fields the connection and message fuzz targets vary.
+pub const FuzzOptions = struct {
+    allow_rsv1: bool = false,
+    auto_pong: bool = true,
+    auto_close: bool = true,
+    auto_apply_mask: bool = true,
+    writev: bool = true,
+    writev_threshold: usize = connection.default_writev_threshold,
+};
+
+/// Seed values for `fuzz_connection_seed`; the threshold is an index.
+pub const SeedOptions = struct {
+    allow_rsv1: bool = false,
+    auto_pong: bool = true,
+    auto_close: bool = true,
+    auto_apply_mask: bool = true,
+    writev: bool = true,
+    writev_threshold_index: u64 = 3,
+};
+
+/// Writev thresholds selected by the fuzz targets.
+pub const fuzz_writev_thresholds = [_]usize{ 0, 1, 16, 1024 };
+
+/// Reads the option fields in the order `fuzz_connection_seed` encodes them.
+pub fn read_fuzz_options(smith: *std.testing.Smith) FuzzOptions {
+    return .{
+        .allow_rsv1 = smith.boolWeighted(1, 1),
+        .auto_pong = smith.boolWeighted(1, 1),
+        .auto_close = smith.boolWeighted(1, 1),
+        .auto_apply_mask = smith.boolWeighted(1, 1),
+        .writev = smith.boolWeighted(1, 1),
+        .writev_threshold = fuzz_writev_thresholds[smith.index(fuzz_writev_thresholds.len)],
+    };
+}
+
+/// Encodes a wire slice, a `max_message_choices` index, and option fields.
+pub fn fuzz_connection_seed(
+    comptime bytes: []const u8,
+    comptime max_message_index: u64,
+    comptime options: SeedOptions,
+) []const u8 {
+    return fuzz_seed(&.{
+        .{ .slice = bytes },
+        .{ .index = max_message_index },
+        .{ .flag = options.allow_rsv1 },
+        .{ .flag = options.auto_pong },
+        .{ .flag = options.auto_close },
+        .{ .flag = options.auto_apply_mask },
+        .{ .flag = options.writev },
+        .{ .index = options.writev_threshold_index },
+    });
+}
+
 /// Reports whether `slice` is fully contained in `container` without wrapping.
 pub fn is_within(slice: []const u8, container: []const u8) bool {
     if (slice.len == 0) return true;
@@ -378,6 +431,16 @@ pub const ReplyPolicy = struct {
     masked: bool = false,
 };
 
+/// True when the connection can emit an automatic reply for this role.
+pub fn connection_reply_policy(role: connection.Role, options: FuzzOptions, was_closed: bool) ReplyPolicy {
+    const reply_capable = role != .client or options.auto_apply_mask;
+    return .{
+        .allow_pong = options.auto_pong and reply_capable and !was_closed,
+        .allow_close = options.auto_close and reply_capable and !was_closed,
+        .masked = role == .client and options.auto_apply_mask,
+    };
+}
+
 /// Parses the wire bytes written since `checked_len` and checks reply shape.
 pub fn check_replies(written: []const u8, checked_len: *usize, policy: ReplyPolicy) !void {
     var index = checked_len.*;
@@ -406,6 +469,13 @@ pub const seed_masked_fragmented_text = [_]u8{
 };
 pub const seed_masked_close_1000 = [_]u8{ 0x88, 0x82, 0x01, 0x02, 0x03, 0x04, 0x02, 0xea };
 pub const seed_masked_invalid_utf8 = [_]u8{ 0x81, 0x82, 0x01, 0x02, 0x03, 0x04, 0xfe, 0x60 };
+pub const seed_masked_rsv1_text = [_]u8{ 0xc1, 0x82, 0x01, 0x02, 0x03, 0x04, 'i', 'k' };
+pub const seed_masked_rsv1_invalid_utf8 = [_]u8{ 0xc1, 0x82, 0x01, 0x02, 0x03, 0x04, 0xfe, 0x60 };
+pub const seed_masked_rsv1_fragmented_text = [_]u8{
+    0x41, 0x82, 0x05, 0x06, 0x07, 0x08, 'm', 'c',
+    0x80, 0x83, 0x05, 0x06, 0x07, 0x08, 'i', 'j',
+    'h',
+};
 pub const seed_unmasked_text_hi = [_]u8{ 0x81, 0x02, 'h', 'i' };
 pub const seed_truncated_mask_header = [_]u8{ 0x81, 0x83, 0x01, 0x02 };
 

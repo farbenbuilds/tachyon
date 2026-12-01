@@ -292,8 +292,34 @@ test "UTF-8: fuzz streaming validation against std.unicode" {
             support.fuzz_seed(&.{ .{ .slice = "\xed\xa0\x80" }, .{ .index = 1 } }),
             support.fuzz_seed(&.{ .{ .slice = "\xf0\x90\x8d" }, .{ .index = 2 } }),
             support.fuzz_seed(&.{ .{ .slice = "" }, .{ .index = 0 } }),
+            split_seed("A\xf0\x9f\x92\xa9B", 0),
+            split_seed("A\xf0\x9f\x92\xa9B", 1),
+            split_seed("A\xf0\x9f\x92\xa9B", 2),
+            split_seed("A\xf0\x9f\x92\xa9B", 3),
+            split_seed("A\xf0\x9f\x92\xa9B", 4),
+            split_seed("A\xf0\x9f\x92\xa9B", 5),
+            split_seed("A\xf0\x9f\x92\xa9B", 6),
+            split_seed("\xf4\x8f\xbf\xbf", 0),
+            split_seed("\xf4\x8f\xbf\xbf", 1),
+            split_seed("\xf4\x8f\xbf\xbf", 2),
+            split_seed("\xf4\x8f\xbf\xbf", 3),
+            split_seed("\xf4\x8f\xbf\xbf", 4),
+            split_seed("\xc0\x80", 1),
+            split_seed("\xe0\x80\x80", 1),
+            split_seed("\xe0\x80\x80", 2),
+            split_seed("\xf0\x80\x80\x80", 1),
+            split_seed("\xf0\x80\x80\x80", 2),
+            split_seed("\xed\xbf\xbf", 1),
+            split_seed("\xf4\x90\x80\x80", 1),
+            split_seed("\xf4\x90\x80\x80", 2),
+            split_seed("\xf5\x80\x80\x80", 1),
+            split_seed("\xf7\xbf\xbf\xbf", 1),
         },
     });
+}
+
+fn split_seed(comptime bytes: []const u8, comptime split_at: u64) []const u8 {
+    return support.fuzz_seed(&.{ .{ .slice = bytes }, .{ .index = split_at } });
 }
 
 fn fuzz_utf8_across_split(_: void, smith: *std.testing.Smith) !void {
