@@ -137,6 +137,7 @@ test "Handshake: rejects malformed offer and response parameters" {
 
     const malformed_responses = [_][]const u8{
         "permessage-deflate; client_max_window_bits",
+        "permessage-deflate; server_max_window_bits=\"8x",
         "permessage-deflate; server_max_window_bits=10, permessage-deflate",
         "x-unknown",
         "permessage-deflate; server_no_context_takeover=1",
