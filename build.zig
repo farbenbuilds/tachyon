@@ -185,11 +185,16 @@ pub fn build(b: *std.Build) void {
         "Output directory for the kcov report (default: zig-out/coverage)",
     ) orelse b.root.joinString(b.allocator, "zig-out/coverage") catch @panic("OOM");
     const coverage_source_dir = b.root.joinString(b.allocator, "src") catch @panic("OOM");
+    // kcov opens the output directory instead of creating missing parents, so a
+    // fresh checkout needs zig-out to exist before the run.
+    const create_coverage_dir = b.addSystemCommand(&.{ "mkdir", "-p" });
+    create_coverage_dir.addArg(coverage_dir);
     const run_coverage = b.addSystemCommand(&.{"kcov"});
     run_coverage.addArg(b.fmt("--include-path={s}", .{coverage_source_dir}));
     run_coverage.addArg(coverage_dir);
     run_coverage.addArtifactArg2(coverage_test, .{});
     run_coverage.has_side_effects = true;
+    run_coverage.step.dependOn(&create_coverage_dir.step);
     const coverage_step = b.step("coverage", "Run the Debug suite under kcov (requires kcov on PATH)");
     coverage_step.dependOn(&run_coverage.step);
 
