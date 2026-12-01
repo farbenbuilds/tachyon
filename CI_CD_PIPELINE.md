@@ -11,7 +11,7 @@ there is no publish workflow.
 | `.github/workflows/test.yml` | Pull request into `main` and push to `main` changing Zig or Zon files, `build.zig`, or workflows | Implemented. Native `zig build test --summary all` and `zig build check` plus an eight-target compile-only `cross-check` matrix. |
 | `.github/workflows/autobahn.yml` | Pull request into `main` and push to `main` changing Zig or Zon files, `build.zig`, or workflows | Implemented. Pinned Autobahn testsuite gate over the `tests/autobahn-test/` echo fixture, split into independent case groups with per-group report artifacts. |
 | `.github/workflows/bench.yml` | Manual dispatch and weekly schedule | Implemented. Builds the examples and benchmark tools, fetches and builds the comparison servers, runs the Node benchmark runner, and publishes the generated `benches/README.md` results and charts. |
-| `.github/workflows/deep-check.yml` | Manual dispatch and Mondays at 07:00 UTC | Runs bounded fuzzing across the handshake, deflate, connection, message, and fragment-order targets, Debug tests under Valgrind, and ReleaseSafe tests under ThreadSanitizer over the loopback concurrency tests. Not a PR gate. |
+| `.github/workflows/deep-check.yml` | Manual dispatch and Mondays at 07:00 UTC | Runs bounded fuzzing across the handshake, deflate, connection, message, and fragment-order targets, Debug tests under Valgrind, ReleaseSafe tests under ThreadSanitizer over the loopback concurrency tests, and the Debug suite under kcov with a coverage artifact. Not a PR gate. |
 
 ## Lint Pipeline
 
@@ -134,6 +134,34 @@ environment secrets. An Actions update changes only `.github/workflows/**`, so
 the test and Autobahn workflows run while the lint workflow does not. A change
 to `.github/dependabot.yml` matches neither filter; contributors validate it
 with the `check-yaml` pre-commit hook before opening a pull request.
+
+## Deep Check Pipeline
+
+Implemented in `.github/workflows/deep-check.yml` for manual dispatch and a
+Monday 07:00 UTC schedule. It requests `contents: read` and defines four jobs on
+`ubuntu-24.04`, all outside the pull-request gate.
+
+| Job | Purpose |
+| --- | --- |
+| `fuzz` | One million iterations per target for the six fuzz steps, with a report per step and failure diagnostics. |
+| `valgrind` | Debug suite under Memcheck through `nix develop .#deep-check -c zig build valgrind -Dcpu=baseline`. |
+| `sanitize` | ReleaseSafe suite under ThreadSanitizer through `zig build sanitize`. |
+| `coverage` | Debug suite under kcov through `zig build coverage`, with the report uploaded as `coverage-report`. |
+
+Ubuntu 24.04 does not package kcov, so the coverage job installs a small
+`/usr/local/bin/kcov` shim that runs the pinned
+`kcov/kcov@sha256:922f11d238ec662e323227415120f6a23f9e3f043d6cb3697106766a83c6301c`
+image with the workspace mounted at its host path. The step writes
+`zig-out/coverage`; the report lists only functions Zig compiled, so
+unreferenced functions are absent from the denominator rather than counted as
+uncovered.
+
+Mutation testing is not a workflow job. Run `python3 scripts/mutate.py --jobs 4`
+from a full checkout with Zig 0.17.1 on `PATH`; it copies the working tree per
+job, applies one operator mutation at a time, runs `zig build test-debug`, and
+writes an incremental log plus a summary JSON. See
+[tests/README.md](tests/README.md#deep-checks) for the options and score
+definitions.
 
 ## Benchmark Pipeline
 

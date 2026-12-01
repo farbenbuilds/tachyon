@@ -106,6 +106,9 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_test_debug.step);
     test_step.dependOn(&run_test_safe.step);
 
+    const test_debug_step = b.step("test-debug", "Run only the Debug test suite");
+    test_debug_step.dependOn(&run_test_debug.step);
+
     const check_step = b.step("check", "Type-check the library and tests");
     check_step.dependOn(&lib.step);
     check_step.dependOn(&test_debug.step);
@@ -168,6 +171,27 @@ pub fn build(b: *std.Build) void {
     run_valgrind.addArtifactArg2(test_debug, .{});
     const valgrind_step = b.step("valgrind", "Run the Debug suite under Valgrind Memcheck");
     valgrind_step.dependOn(&run_valgrind.step);
+
+    // kcov needs DWARF line tables, so the coverage build must use the LLVM
+    // backend even though the ordinary Debug suite does not.
+    const coverage_test = b.addTest(.{
+        .name = "tachyon-coverage",
+        .root_module = testRootModule(b, target, .debug, zslay),
+        .use_llvm = true,
+    });
+    const coverage_dir = b.option(
+        []const u8,
+        "coverage-dir",
+        "Output directory for the kcov report (default: zig-out/coverage)",
+    ) orelse b.root.joinString(b.allocator, "zig-out/coverage") catch @panic("OOM");
+    const coverage_source_dir = b.root.joinString(b.allocator, "src") catch @panic("OOM");
+    const run_coverage = b.addSystemCommand(&.{"kcov"});
+    run_coverage.addArg(b.fmt("--include-path={s}", .{coverage_source_dir}));
+    run_coverage.addArg(coverage_dir);
+    run_coverage.addArtifactArg2(coverage_test, .{});
+    run_coverage.has_side_effects = true;
+    const coverage_step = b.step("coverage", "Run the Debug suite under kcov (requires kcov on PATH)");
+    coverage_step.dependOn(&run_coverage.step);
 
     const sanitize_module = testRootModule(b, target, .safe, zslay);
     sanitize_module.sanitize_thread = true;
