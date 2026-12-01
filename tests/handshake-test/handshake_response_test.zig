@@ -1,7 +1,7 @@
 const std = @import("std");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const handshake = tachyon.handshake;
 const handshake_sample_key = support.handshake_sample_key;

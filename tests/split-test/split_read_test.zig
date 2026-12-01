@@ -1,7 +1,7 @@
 const std = @import("std");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const connection = tachyon.connection;
 const split = tachyon.split;

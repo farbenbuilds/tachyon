@@ -48,7 +48,7 @@ Claude Code reads `.claude/agents/<name>.md` automatically. The `architect`,
 | `fragments` | Chunked messages in `src/stream.zig`, message buffering and shared UTF-8 streaming in `src/fragment.zig`, and split read/write halves in `src/split.zig` | `src/stream.zig`, `src/fragment.zig`, `src/split.zig` |
 | `handshake` | Client handshake and server upgrade | `src/handshake.zig`, `src/upgrade.zig` |
 | `pubsub` | Bounded zero-allocation topic hub and fanout over stream writes and backpressure watermarks | `src/pubsub.zig` |
-| `testing` | Unit coverage, UTF-8 fuzz target, and Autobahn fixture | `tests/**` |
+| `testing` | Unit coverage, fuzz targets, concurrency tests, and Autobahn fixture | `tests/**` |
 | `review` | Read-only review | any changed file |
 | `release` | Build, Nix, packaging, dependency generation, CI | `build.zig`, `build.zig.zon`, `flake.nix`, `flake.lock`, `scripts/update_zon_files.sh`, `.pre-commit-config.yaml`, `.github/workflows/`, `.github/dependabot.yml` |
 | `docs` | Human and agent documentation | root `*.md`, `.github/*.md`, `.github/ISSUE_TEMPLATE/`, `.codex/TEAM_WORKFLOW.md` |
@@ -76,9 +76,10 @@ hands the test change to `testing` instead of editing the test tree in the same
 pass. The repository-only Autobahn fixture at `tests/autobahn-test/server.zig`
 is implemented under `testing` and run by the `release`-owned
 `.github/workflows/autobahn.yml`. A green run is evidence only for the configured
-case set, not a full Autobahn or compression compliance claim. The UTF-8 fuzz
-target is part of the aggregate and the release-owned deep-check workflow runs
-it in fuzz mode. A full loopback echo suite remains future integration work.
+case set, not a full Autobahn or compression compliance claim. The fuzz targets
+are part of the aggregate, the release-owned deep-check workflow runs them in
+fuzz mode, and the concurrency tests give ThreadSanitizer live two-task
+execution paths.
 
 ## Extension Ownership
 

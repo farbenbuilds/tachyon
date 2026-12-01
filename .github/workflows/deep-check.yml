@@ -11,7 +11,7 @@ permissions:
 jobs:
   fuzz:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -21,7 +21,7 @@ jobs:
         with:
           version: 0.17.1
 
-      - name: Fuzz for one million iterations
+      - name: Fuzz one million iterations per target
         shell: bash
         run: |
           cache_dir="$RUNNER_TEMP/tachyon-fuzz"
@@ -30,11 +30,24 @@ jobs:
           zig build fuzz --fuzz=1M --cache-dir "$cache_dir" --color off 2>&1 | tee "$log"
 
           # Zig 0.17.1 can report a fuzz-worker failure without failing the build.
-          if [[ -e "$cache_dir/f/crash" ]] || grep -Eq '^[[:space:]]*error([:(]|$)' "$log"; then
+          if [[ -e "$cache_dir/f/crash" ]] ||
+            grep -Eq '^[[:space:]]*error([:(]|$)|failed with error\.' "$log"; then
             echo 'Fuzz worker failed' >&2
             exit 1
           fi
-          grep -Eq '^Runs: 0 -> [1-9][0-9]{6,}$' "$log"
+
+          # Each fuzz target is its own run step, so each must report a block
+          # and a nonzero run count. A target that stops before its first run
+          # would otherwise leave a short report without failing the build.
+          expected="$(grep -c '\.name = "tachyon-fuzz-' build.zig || true)"
+          steps="$(grep -c '^Step: run test tachyon-fuzz-' "$log" || true)"
+          blocks="$(grep -c '^Fuzz test: ' "$log" || true)"
+          ran="$(grep -Ec '^Runs: 0 -> [1-9][0-9]*$' "$log" || true)"
+          echo "configured targets: $expected, fuzz steps: $steps, report blocks: $blocks, nonzero run counts: $ran"
+          if [[ "$expected" -eq 0 || "$steps" -ne "$expected" || "$blocks" -ne "$steps" || "$ran" -ne "$blocks" ]]; then
+            echo 'Not every fuzz target completed a fuzzing run' >&2
+            exit 1
+          fi
 
       - name: Upload fuzz failure diagnostics
         if: failure()

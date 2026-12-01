@@ -3,7 +3,7 @@ const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
 const native_stream = tachyon.native_stream;
-const support = @import("../support.zig");
+const support = @import("support");
 
 const Pair = struct {
     listener: std.Io.net.Server,

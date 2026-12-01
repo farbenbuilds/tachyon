@@ -2,7 +2,7 @@ const std = @import("std");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const message = tachyon.stream;
 const connection = tachyon.connection;

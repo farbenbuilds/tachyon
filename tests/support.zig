@@ -9,6 +9,67 @@ const split = tachyon.split;
 pub const Frame = frame.Frame;
 pub const MaskingKey = frame.MaskingKey;
 
+/// One value in a hand-written `std.testing.Smith` corpus seed.
+///
+/// The encoding matches Zig 0.17.1's replay decoder: `slice` writes a
+/// little-endian u32 length followed by the bytes, and `index`/`flag` write a
+/// little-endian u64. `bytes` appends a fixed-size value with no length prefix.
+pub const FuzzSeedPart = union(enum) {
+    slice: []const u8,
+    index: u64,
+    flag: bool,
+    bytes: []const u8,
+};
+
+/// Encodes Smith calls in the order the fuzz target makes them.
+pub fn fuzz_seed(comptime parts: []const FuzzSeedPart) []const u8 {
+    const seed = comptime build: {
+        var total: usize = 0;
+        for (parts) |part| {
+            total += switch (part) {
+                .slice => |bytes| 4 + bytes.len,
+                .index, .flag => 8,
+                .bytes => |bytes| bytes.len,
+            };
+        }
+
+        var encoded: [total]u8 = undefined;
+        var offset: usize = 0;
+        for (parts) |part| switch (part) {
+            .slice => |bytes| {
+                std.mem.writeInt(u32, encoded[offset..][0..4], @intCast(bytes.len), .little);
+                @memcpy(encoded[offset + 4 ..][0..bytes.len], bytes);
+                offset += 4 + bytes.len;
+            },
+            .index => |value| {
+                std.mem.writeInt(u64, encoded[offset..][0..8], value, .little);
+                offset += 8;
+            },
+            .flag => |value| {
+                std.mem.writeInt(u64, encoded[offset..][0..8], @intFromBool(value), .little);
+                offset += 8;
+            },
+            .bytes => |bytes| {
+                @memcpy(encoded[offset..][0..bytes.len], bytes);
+                offset += bytes.len;
+            },
+        };
+        break :build encoded;
+    };
+    return &seed;
+}
+
+/// Reports whether `slice` is fully contained in `container` without wrapping.
+pub fn is_within(slice: []const u8, container: []const u8) bool {
+    if (slice.len == 0) return true;
+    const container_start = @intFromPtr(container.ptr);
+    const slice_start = @intFromPtr(slice.ptr);
+    if (slice_start < container_start) return false;
+    const offset = slice_start - container_start;
+    if (offset > container.len) return false;
+    return slice.len <= container.len - offset;
+}
+
 /// Fills `bytes` with a deterministic pseudo-random sequence from `seed`.
 pub fn fill_deterministic(bytes: []u8, seed: u64) void {
     var state = seed;
@@ -17,6 +78,37 @@ pub fn fill_deterministic(bytes: []u8, seed: u64) void {
         byte.* = @truncate(state >> 33);
     }
 }
+
+/// One loopback TCP pair opened through the caller's `std.Io`.
+///
+/// The listening backlog lets `connect` complete before `accept`, so a caller
+/// can open the pair without a helper thread.
+pub const LoopbackPair = struct {
+    listener: std.Io.net.Server,
+    client: std.Io.net.Stream,
+    server: std.Io.net.Stream,
+
+    pub fn open(io: std.Io) !LoopbackPair {
+        const bind_address = try std.Io.net.IpAddress.parse("127.0.0.1", 0);
+        var listener = try bind_address.listen(io, .{});
+        errdefer listener.deinit(io);
+
+        const connect_address = try std.Io.net.IpAddress.parse("127.0.0.1", listener.socket.address.getPort());
+        const client = try connect_address.connect(io, .{ .mode = .stream });
+        errdefer client.close(io);
+
+        const server = try listener.accept(io);
+        errdefer server.close(io);
+
+        return .{ .listener = listener, .client = client, .server = server };
+    }
+
+    pub fn close(self: *LoopbackPair, io: std.Io) void {
+        self.client.close(io);
+        self.server.close(io);
+        self.listener.deinit(io);
+    }
+};
 
 /// Test-only stream that always fails a read.
 pub fn read_failed_stream(

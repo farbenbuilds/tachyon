@@ -1,5 +1,10 @@
 const std = @import("std");
 
+const FuzzTarget = struct {
+    name: []const u8,
+    path: []const u8,
+};
+
 fn testRootModule(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -15,6 +20,16 @@ fn testRootModule(
         },
     });
 
+    const support = b.createModule(.{
+        .root_source_file = b.path("tests/support.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "tachyon", .module = tachyon },
+            .{ .name = "zslay", .module = zslay },
+        },
+    });
+
     return b.createModule(.{
         .root_source_file = b.path("tests/main.zig"),
         .target = target,
@@ -22,6 +37,7 @@ fn testRootModule(
         .imports = &.{
             .{ .name = "tachyon", .module = tachyon },
             .{ .name = "zslay", .module = zslay },
+            .{ .name = "support", .module = support },
         },
     });
 }
@@ -95,13 +111,56 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&test_debug.step);
     check_step.dependOn(&test_safe.step);
 
-    const fuzz_test = b.addTest(.{
-        .name = "tachyon-fuzz",
-        .root_module = testRootModule(b, target, .safe, zslay),
-        .filters = &.{"fuzz"},
+    const fuzz_library = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = .safe,
+        .imports = &.{
+            .{ .name = "zslay", .module = zslay },
+        },
     });
+
+    const fuzz_support = b.createModule(.{
+        .root_source_file = b.path("tests/support.zig"),
+        .target = target,
+        .optimize = .safe,
+        .imports = &.{
+            .{ .name = "tachyon", .module = fuzz_library },
+            .{ .name = "zslay", .module = zslay },
+        },
+    });
+
+    // Zig 0.17.1 prints one report block per fuzz run step and names only its
+    // first fuzz test, so every target needs its own step to report and budget
+    // independently.
+    const fuzz_targets = [_]FuzzTarget{
+        .{ .name = "tachyon-fuzz-utf8", .path = "tests/utf8-test/utf8_test.zig" },
+        .{ .name = "tachyon-fuzz-handshake", .path = "tests/fuzz-test/handshake_fuzz_test.zig" },
+        .{ .name = "tachyon-fuzz-deflate", .path = "tests/fuzz-test/deflate_fuzz_test.zig" },
+        .{ .name = "tachyon-fuzz-connection", .path = "tests/fuzz-test/connection_fuzz_test.zig" },
+        .{ .name = "tachyon-fuzz-messages", .path = "tests/fuzz-test/message_fuzz_test.zig" },
+        .{ .name = "tachyon-fuzz-fragments", .path = "tests/fuzz-test/state_fuzz_test.zig" },
+    };
+
     const fuzz_step = b.step("fuzz", "Run fuzz tests; add --fuzz to generate inputs");
-    fuzz_step.dependOn(&b.addRunArtifact(fuzz_test).step);
+    for (fuzz_targets) |fuzz_target| {
+        const fuzz_module = b.createModule(.{
+            .root_source_file = b.path(fuzz_target.path),
+            .target = target,
+            .optimize = .safe,
+            .imports = &.{
+                .{ .name = "tachyon", .module = fuzz_library },
+                .{ .name = "zslay", .module = zslay },
+                .{ .name = "support", .module = fuzz_support },
+            },
+        });
+        const fuzz_test = b.addTest(.{
+            .name = fuzz_target.name,
+            .root_module = fuzz_module,
+            .filters = &.{"fuzz"},
+        });
+        fuzz_step.dependOn(&b.addRunArtifact(fuzz_test).step);
+    }
 
     const run_valgrind = b.addSystemCommand(&.{
         "valgrind", "--error-exitcode=1", "--leak-check=full", "--track-origins=yes",

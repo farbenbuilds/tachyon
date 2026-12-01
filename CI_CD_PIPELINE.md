@@ -11,7 +11,7 @@ there is no publish workflow.
 | `.github/workflows/test.yml` | Pull request into `main` and push to `main` changing Zig or Zon files, `build.zig`, or workflows | Implemented. Native `zig build test --summary all` and `zig build check` plus an eight-target compile-only `cross-check` matrix. |
 | `.github/workflows/autobahn.yml` | Pull request into `main` and push to `main` changing Zig or Zon files, `build.zig`, or workflows | Implemented. Pinned Autobahn testsuite gate over the `tests/autobahn-test/` echo fixture, split into independent case groups with per-group report artifacts. |
 | `.github/workflows/bench.yml` | Manual dispatch and weekly schedule | Implemented. Builds the examples and benchmark tools, fetches and builds the comparison servers, runs the Node benchmark runner, and publishes the generated `benches/README.md` results and charts. |
-| `.github/workflows/deep-check.yml` | Manual dispatch and Mondays at 07:00 UTC | Runs bounded UTF-8 fuzzing, Debug tests under Valgrind, and ReleaseSafe tests under ThreadSanitizer. Not a PR gate. |
+| `.github/workflows/deep-check.yml` | Manual dispatch and Mondays at 07:00 UTC | Runs bounded fuzzing across the handshake, deflate, connection, message, and fragment-order targets, Debug tests under Valgrind, and ReleaseSafe tests under ThreadSanitizer over the loopback concurrency tests. Not a PR gate. |
 
 ## Lint Pipeline
 

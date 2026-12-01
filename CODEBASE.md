@@ -72,9 +72,10 @@ fixture's negotiated permessage-deflate composition. The current full gate run
 reports 517 cases: 511 passed, 0 failed, 3 non-strict (6.4.2-6.4.4), and 3
 informational; all 216 cases in groups 12-13 passed. A green run remains
 evidence only for that case set, not a full Autobahn or compression compliance
-claim. Regular tests replay the UTF-8 fuzz corpus; the manual and weekly deep
-checks run active UTF-8 fuzzing, Valgrind Memcheck, and ThreadSanitizer on
-x86_64 Linux. A full loopback echo suite remains planned.
+claim. Regular tests replay every fuzz corpus; the manual and weekly deep
+checks run active fuzzing across the handshake, deflate, connection, message,
+and fragment-ordering targets, Valgrind Memcheck, and ThreadSanitizer over the
+loopback concurrency tests on x86_64 Linux.
 
 See [Target Source Layout](#target-source-layout) for the module list and
 `tests/README.md` for the test categories.
