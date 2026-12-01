@@ -17,6 +17,13 @@ const EchoServer = struct {
     messages: usize = 0,
 
     fn run(self: *EchoServer) !void {
+        self.serve() catch |err| {
+            support.shutdown_transport(self.ws.transport);
+            return err;
+        };
+    }
+
+    fn serve(self: *EchoServer) !void {
         var reader = stream.MessageReader.init(&self.ws.inner);
         var assembled: [message_capacity]u8 = undefined;
 
@@ -49,6 +56,13 @@ const EchoClient = struct {
     messages: usize = 0,
 
     fn run(self: *EchoClient) !void {
+        self.exchange() catch |err| {
+            support.shutdown_transport(self.ws.transport);
+            return err;
+        };
+    }
+
+    fn exchange(self: *EchoClient) !void {
         var reader = stream.MessageReader.init(&self.ws.inner);
         var echo: [message_capacity]u8 = undefined;
         var message: [message_capacity]u8 = undefined;
@@ -132,11 +146,18 @@ test "Concurrency: native echo server and client exchange fragmented messages" {
     var echo_server = EchoServer{ .ws = &server };
     var echo_client = EchoClient{ .ws = &client };
 
+    var watchdog = support.LoopbackWatchdog.init(io, &pair);
+    var watchdog_future = try std.Io.concurrent(io, support.LoopbackWatchdog.run, .{&watchdog});
+    errdefer _ = watchdog_future.cancel(io);
+
     var server_future = try std.Io.concurrent(io, EchoServer.run, .{&echo_server});
+    errdefer _ = server_future.cancel(io) catch {};
     var client_future = try std.Io.concurrent(io, EchoClient.run, .{&echo_client});
+    errdefer _ = client_future.cancel(io) catch {};
 
     const server_result = server_future.await(io);
     const client_result = client_future.await(io);
+    _ = watchdog_future.cancel(io);
     try server_result;
     try client_result;
 
