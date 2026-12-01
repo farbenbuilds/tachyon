@@ -381,3 +381,136 @@ test "Handshake: write_request rejects injection and invalid fields" {
         .key = handshake_sample_key,
     }));
 }
+
+test "Handshake: is_request rejects malformed head bytes and accepts tabs" {
+    const control =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server\x01.example.com\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n\r\n";
+    try std.testing.expect(!handshake.is_request(control));
+
+    const delete_byte =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server\x7f.example.com\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n\r\n";
+    try std.testing.expect(!handshake.is_request(delete_byte));
+
+    const bare_lf =
+        "GET /chat HTTP/1.1\n" ++
+        "Host: server.example.com\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n\r\n";
+    try std.testing.expect(!handshake.is_request(bare_lf));
+
+    const trailing_cr =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server.example.com\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r";
+    try std.testing.expect(!handshake.is_request(trailing_cr));
+
+    const tabbed_value =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server.example.com\r\n" ++
+        "X-Optional: a\tb\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n\r\n";
+    try std.testing.expect(handshake.is_request(tabbed_value));
+}
+
+test "Handshake: is_request rejects folded, empty-name, and unterminated headers" {
+    const folded =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server.example.com\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        " continued\r\n" ++
+        "Connection: Upgrade\r\n\r\n";
+    try std.testing.expect(!handshake.is_request(folded));
+
+    const empty_name =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server.example.com\r\n" ++
+        ": value\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n\r\n";
+    try std.testing.expect(!handshake.is_request(empty_name));
+
+    const invalid_name =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server.example.com\r\n" ++
+        "Bad Header: value\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n\r\n";
+    try std.testing.expect(!handshake.is_request(invalid_name));
+
+    const missing_colon =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server.example.com\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n" ++
+        "BadLine\r\n\r\n";
+    try std.testing.expect(!handshake.is_request(missing_colon));
+
+    const unterminated =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host: server.example.com\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade";
+    try std.testing.expect(!handshake.is_request(unterminated));
+}
+
+test "Handshake: validate_request rejects an empty Host value" {
+    const empty_host =
+        "GET /chat HTTP/1.1\r\n" ++
+        "Host:\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n" ++
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" ++
+        "Sec-WebSocket-Version: 13\r\n\r\n";
+    try std.testing.expectError(error.InvalidHttpRequest, handshake.validate_request(empty_host));
+}
+
+test "Handshake: write_request rejects invalid host, target, and origin bytes" {
+    var out: [512]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&out);
+
+    const bad_hosts = [_][]const u8{ "", "server/x", "server\\x", "server\x7f", "server\x01" };
+    for (bad_hosts) |host| {
+        try std.testing.expectError(error.InvalidHttpRequest, handshake.write_request(&writer, .{
+            .host = host,
+            .key = handshake_sample_key,
+        }));
+    }
+
+    const bad_targets = [_][]const u8{ "/a b", "/a#b", "/a\x7f", "/a\x01" };
+    for (bad_targets) |target| {
+        try std.testing.expectError(error.InvalidHttpRequest, handshake.write_request(&writer, .{
+            .host = "example.com",
+            .target = target,
+            .key = handshake_sample_key,
+        }));
+    }
+
+    try handshake.write_request(&writer, .{
+        .host = "example.com",
+        .target = "/chat",
+        .key = handshake_sample_key,
+        .origin = "https://example.com/a b\tc",
+    });
+    const request = writer.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, request, "GET /chat HTTP/1.1\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, request, "Origin: https://example.com/a b\tc\r\n") != null);
+
+    const bad_origins = [_][]const u8{ "a\rb", "a\nb", "a\x00b", "a\x7fb", "a\x01b" };
+    for (bad_origins) |origin| {
+        var origin_buffer: [512]u8 = undefined;
+        var origin_writer = std.Io.Writer.fixed(&origin_buffer);
+        try std.testing.expectError(error.InvalidHttpRequest, handshake.write_request(&origin_writer, .{
+            .host = "example.com",
+            .key = handshake_sample_key,
+            .origin = origin,
+        }));
+    }
+}

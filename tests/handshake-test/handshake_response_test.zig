@@ -205,3 +205,47 @@ test "Handshake: write_response emits the computed 101 accept token" {
         "\r\n";
     try std.testing.expectEqualStrings(expected, writer.buffered());
 }
+
+test "Handshake: verify accepts a twelve-character status line" {
+    var status: u16 = 0;
+    const head =
+        "HTTP/1.1 101\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n" ++
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+    const response = try handshake.verify(head, handshake_sample_accept, &status);
+    try std.testing.expectEqual(@as(u16, 101), response.status);
+}
+
+test "Handshake: verify rejects short and malformed status lines" {
+    var status: u16 = 0;
+    try std.testing.expectError(
+        error.InvalidHttpRequest,
+        handshake.verify("HTTP/1.1 10\r\n\r\n", handshake_sample_accept, &status),
+    );
+
+    const no_space =
+        "HTTP/1.1 101X\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n" ++
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+    try std.testing.expectError(
+        error.InvalidHttpRequest,
+        handshake.verify(no_space, handshake_sample_accept, &status),
+    );
+
+    const non_digit =
+        "HTTP/1.1 1a1 Nope\r\n" ++
+        "Upgrade: websocket\r\n" ++
+        "Connection: Upgrade\r\n" ++
+        "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+    try std.testing.expectError(
+        error.InvalidHttpRequest,
+        handshake.verify(non_digit, handshake_sample_accept, &status),
+    );
+
+    try std.testing.expectError(
+        error.InvalidHttpRequest,
+        handshake.verify("HTTP/1.1 101\r", handshake_sample_accept, &status),
+    );
+}
