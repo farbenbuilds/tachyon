@@ -51,10 +51,18 @@ const WriteGuard = struct {
 const ReaderTask = struct {
     read: *split.WebSocketRead,
     guard: *WriteGuard,
+    transport: *native_stream.Transport,
     texts: usize = 0,
     closed: bool = false,
 
     fn run(self: *ReaderTask) !void {
+        self.consume() catch |err| {
+            support.shutdown_transport(self.transport);
+            return err;
+        };
+    }
+
+    fn consume(self: *ReaderTask) !void {
         var events: usize = 0;
         while (events < 16) : (events += 1) {
             const incoming = self.read.read_frame(self.guard) catch |err| {
@@ -76,9 +84,17 @@ const ReaderTask = struct {
 
 const WriterTask = struct {
     guard: *WriteGuard,
+    transport: *native_stream.Transport,
     sent: usize = 0,
 
     fn run(self: *WriterTask) !void {
+        self.produce() catch |err| {
+            support.shutdown_transport(self.transport);
+            return err;
+        };
+    }
+
+    fn produce(self: *WriterTask) !void {
         var index: usize = 0;
         while (index < frame_count) : (index += 1) {
             var storage: [32]u8 = undefined;
@@ -111,6 +127,13 @@ const ClientTask = struct {
     closed: bool = false,
 
     fn run(self: *ClientTask) !void {
+        self.exchange() catch |err| {
+            support.shutdown_transport(self.ws.transport);
+            return err;
+        };
+    }
+
+    fn exchange(self: *ClientTask) !void {
         for (0..5) |index| {
             var storage: [16]u8 = undefined;
             const payload = try std.fmt.bufPrint(&storage, "ping-{d}", .{index});
@@ -208,17 +231,29 @@ test "Concurrency: split halves answer pings and a close from separate tasks" {
     });
 
     var guard = WriteGuard{ .io = io, .write = &server_split.inner.write };
-    var reader_task = ReaderTask{ .read = &server_split.inner.read, .guard = &guard };
-    var writer_task = WriterTask{ .guard = &guard };
+    var reader_task = ReaderTask{
+        .read = &server_split.inner.read,
+        .guard = &guard,
+        .transport = &server_transport,
+    };
+    var writer_task = WriterTask{ .guard = &guard, .transport = &server_transport };
     var client_task = ClientTask{ .ws = &client };
 
+    var watchdog = support.LoopbackWatchdog.init(io, &pair);
+    var watchdog_future = try std.Io.concurrent(io, support.LoopbackWatchdog.run, .{&watchdog});
+    errdefer _ = watchdog_future.cancel(io);
+
     var reader_future = try std.Io.concurrent(io, ReaderTask.run, .{&reader_task});
+    errdefer _ = reader_future.cancel(io) catch {};
     var writer_future = try std.Io.concurrent(io, WriterTask.run, .{&writer_task});
+    errdefer _ = writer_future.cancel(io) catch {};
     var client_future = try std.Io.concurrent(io, ClientTask.run, .{&client_task});
+    errdefer _ = client_future.cancel(io) catch {};
 
     const reader_result = reader_future.await(io);
     const writer_result = writer_future.await(io);
     const client_result = client_future.await(io);
+    _ = watchdog_future.cancel(io);
     if (reader_result) |_| {} else |err| std.debug.print("reader error: {s}\n", .{@errorName(err)});
     if (writer_result) |_| {} else |err| std.debug.print("writer error: {s}\n", .{@errorName(err)});
     if (client_result) |_| {} else |err| std.debug.print("client error: {s}\n", .{@errorName(err)});

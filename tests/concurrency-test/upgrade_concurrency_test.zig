@@ -26,6 +26,13 @@ const UpgradeServer = struct {
     received_len: usize = 0,
 
     fn run(self: *UpgradeServer) !void {
+        self.serve() catch |err| {
+            support.shutdown_transport(self.transport);
+            return err;
+        };
+    }
+
+    fn serve(self: *UpgradeServer) !void {
         var future = upgrade.upgrade_async(
             self.io,
             self.transport.reader(),
@@ -69,6 +76,13 @@ const UpgradeClient = struct {
     status: u16 = 0,
 
     fn run(self: *UpgradeClient) !void {
+        self.connect() catch |err| {
+            support.shutdown_transport(self.transport);
+            return err;
+        };
+    }
+
+    fn connect(self: *UpgradeClient) !void {
         const response = try handshake.client_with_key(
             self.transport.reader(),
             self.transport.writer(),
@@ -124,11 +138,18 @@ test "Concurrency: async upgrade runs beside the client handshake" {
     var server_task = UpgradeServer{ .io = io, .transport = &server_transport };
     var client_task = UpgradeClient{ .transport = &client_transport };
 
+    var watchdog = support.LoopbackWatchdog.init(io, &pair);
+    var watchdog_future = try std.Io.concurrent(io, support.LoopbackWatchdog.run, .{&watchdog});
+    errdefer _ = watchdog_future.cancel(io);
+
     var server_future = try std.Io.concurrent(io, UpgradeServer.run, .{&server_task});
+    errdefer _ = server_future.cancel(io) catch {};
     var client_future = try std.Io.concurrent(io, UpgradeClient.run, .{&client_task});
+    errdefer _ = client_future.cancel(io) catch {};
 
     const server_result = server_future.await(io);
     const client_result = client_future.await(io);
+    _ = watchdog_future.cancel(io);
     try server_result;
     try client_result;
 

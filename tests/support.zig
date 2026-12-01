@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
@@ -79,10 +80,23 @@ pub fn fill_deterministic(bytes: []u8, seed: u64) void {
     }
 }
 
+/// Concurrency tests over a loopback pair must fail instead of hanging when a
+/// peer stops making progress. A task that blocks on a socket it can never
+/// drain would otherwise hold the whole suite until the harness kills it.
+pub const loopback_watchdog_seconds = 3;
+
+/// Socket send and receive deadline in seconds.
+///
+/// The deadline outlives the watchdog so the watchdog's shutdown wins the race
+/// and reports an end of stream instead of a socket timeout.
+pub const loopback_socket_timeout_seconds = 5;
+
 /// One loopback TCP pair opened through the caller's `std.Io`.
 ///
 /// The listening backlog lets `connect` complete before `accept`, so a caller
-/// can open the pair without a helper thread.
+/// can open the pair without a helper thread. Both stream handles carry a send
+/// and receive timeout on POSIX targets so a peer that never drains wakes the
+/// blocked side.
 pub const LoopbackPair = struct {
     listener: std.Io.net.Server,
     client: std.Io.net.Stream,
@@ -96,9 +110,11 @@ pub const LoopbackPair = struct {
         const connect_address = try std.Io.net.IpAddress.parse("127.0.0.1", listener.socket.address.getPort());
         const client = try connect_address.connect(io, .{ .mode = .stream });
         errdefer client.close(io);
+        set_socket_timeouts(client);
 
         const server = try listener.accept(io);
         errdefer server.close(io);
+        set_socket_timeouts(server);
 
         return .{ .listener = listener, .client = client, .server = server };
     }
@@ -109,6 +125,53 @@ pub const LoopbackPair = struct {
         self.listener.deinit(io);
     }
 };
+
+fn set_socket_timeouts(stream: std.Io.net.Stream) void {
+    if (comptime builtin.os.tag == .linux) {
+        const timeout: std.posix.timeval = .{ .sec = loopback_socket_timeout_seconds, .usec = 0 };
+        std.posix.setsockopt(
+            stream.socket.handle,
+            std.posix.SOL.SOCKET,
+            std.posix.SO.RCVTIMEO,
+            std.mem.asBytes(&timeout),
+        ) catch {};
+        std.posix.setsockopt(
+            stream.socket.handle,
+            std.posix.SOL.SOCKET,
+            std.posix.SO.SNDTIMEO,
+            std.mem.asBytes(&timeout),
+        ) catch {};
+    }
+}
+
+/// Shuts both loopback sockets down once a concurrency test overruns.
+///
+/// A task blocked on a read cannot observe a peer that already returned an
+/// error or a stuck protocol state; shutting the sockets down turns the block
+/// into an end of stream so every future settles. The sleep is a cancellation
+/// point: the test cancels this future after the work futures settle.
+pub const LoopbackWatchdog = struct {
+    io: std.Io,
+    streams: [2]std.Io.net.Stream,
+
+    pub fn init(io: std.Io, pair: *const LoopbackPair) LoopbackWatchdog {
+        return .{ .io = io, .streams = .{ pair.client, pair.server } };
+    }
+
+    pub fn run(self: *LoopbackWatchdog) void {
+        std.Io.sleep(
+            self.io,
+            .fromSeconds(loopback_watchdog_seconds),
+            .awake,
+        ) catch return;
+        for (self.streams) |stream| stream.shutdown(self.io, .both) catch {};
+    }
+};
+
+/// Wakes a peer blocked on this transport after the owning task fails.
+pub fn shutdown_transport(transport: *tachyon.native_stream.Transport) void {
+    transport.reader_state.stream.shutdown(transport.io, .both) catch {};
+}
 
 /// Test-only stream that always fails a read.
 pub fn read_failed_stream(
