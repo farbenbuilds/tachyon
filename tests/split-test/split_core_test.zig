@@ -623,3 +623,48 @@ test "Split: a read-side close gates later data writes" {
     try parts.split.write_frame(try Frame.close(1000, "", &reply_storage));
     try std.testing.expectEqual(@as(usize, 4), parts.writer.written);
 }
+
+test "Split: write-half set_mask_keys replaces the mask schedule" {
+    const seed: [connection.mask_seed_len]u8 = @splat(0x2e);
+    var empty = std.Io.Reader.fixed("");
+    var parts: SplitRig(32, 2, 64, 8, 16, 64) = .{};
+    try parts.init(&empty, .{
+        .role = .client,
+        .mask_keys = connection.MaskKeySource.from_seed(seed),
+    });
+
+    parts.split.write.set_mask_keys(connection.MaskKeySource.from_seed(@splat(0x77)));
+
+    var payload = [_]u8{ 'h', 'i' };
+    try parts.split.write_frame(Frame.text(&payload));
+    try parts.split.flush();
+
+    var index: usize = 0;
+    const wire = try next_wire_frame(parts.bytes(), &index);
+    var expected = connection.MaskKeySource.from_seed(@splat(0x77));
+    try std.testing.expectEqualSlices(u8, &expected.next(), &wire.header.masking_key.?);
+    try std.testing.expectEqual(parts.writer.written, index);
+}
+
+test "Split: read-half read_frame_with routes the pong through the write half" {
+    var peer = EncodedStream(32){};
+    var ping_payload = [_]u8{'p'};
+    var text_payload = [_]u8{ 'h', 'i' };
+    try append_masked(&peer, Frame.ping(&ping_payload), .{ 1, 2, 3, 4 });
+    try append_masked(&peer, Frame.text(&text_payload), .{ 5, 6, 7, 8 });
+    var reader = peer.reader();
+
+    var parts: SplitRig(16, 2, 32, 8, 0, 32) = .{};
+    try parts.init(&reader, .{ .role = .server });
+
+    const incoming = try parts.split.read.read_frame_with(&parts.split.write);
+    try std.testing.expectEqual(split.OpCode.text, incoming.opcode);
+    try std.testing.expectEqualStrings("hi", incoming.payload);
+
+    var index: usize = 0;
+    const pong = try next_wire_frame(parts.bytes(), &index);
+    try std.testing.expectEqual(split.OpCode.pong, split.OpCode.from_wire(pong.header.header.opcode).?);
+    try std.testing.expectEqualStrings("p", pong.payload);
+    try std.testing.expectEqual(parts.writer.written, index);
+    try std.testing.expectEqual(@as(usize, 0), parts.split.write.tx_pending());
+}
