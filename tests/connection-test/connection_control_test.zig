@@ -266,3 +266,20 @@ test "WebSocket: ping-only after a close write returns ConnectionClosed without 
     try std.testing.expectEqual(connection.OpCode.close, connection.OpCode.from_wire(close.header.header.opcode).?);
     try std.testing.expectEqual(server.writer.written, index);
 }
+
+test "WebSocket: a failed automatic reply queue latches the read failure" {
+    var stream: EncodedStream(16) = .{};
+    var ping_payload = [_]u8{'p'};
+    try append_masked(&stream, Frame.ping(&ping_payload), .{ 0x01, 0x02, 0x03, 0x04 });
+
+    var reader = stream.reader();
+    var server: ConnectionRig(16, 1, 64, 8, 0, 32) = .{};
+    try server.init(&reader, .{ .role = .server });
+
+    var data = [_]u8{'d'};
+    try server.ws.enqueue_frame(Frame.text(&data));
+    try std.testing.expectEqual(@as(usize, 1), server.ws.tx_pending());
+
+    try std.testing.expectError(error.QueueFull, server.ws.read_frame());
+    try std.testing.expectEqual(@as(?WebSocketError, error.QueueFull), server.ws.read_failure);
+}

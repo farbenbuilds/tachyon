@@ -545,3 +545,81 @@ test "Split: rejects read and write storage that overlap" {
         },
     }, .{ .role = .server }));
 }
+
+test "Split: storage overlap detection covers every region" {
+    var frame_buffer: [8]u8 = undefined;
+    var read_close: [4]u8 = undefined;
+    var compose: [8]u8 = undefined;
+    var nodes: [2]zslay.FrameNode = undefined;
+    var write_buffer: [32]u8 = undefined;
+    var write_close: [4]u8 = undefined;
+    var mask_scratch: [4]u8 = undefined;
+
+    const storage = split.Storage{
+        .read = .{
+            .frame_buffer = &frame_buffer,
+            .close_buffer = &read_close,
+            .compose_buffer = &compose,
+        },
+        .write = .{
+            .tx_nodes = &nodes,
+            .write_buffer = &write_buffer,
+            .close_buffer = &write_close,
+            .mask_scratch = &mask_scratch,
+        },
+    };
+
+    try std.testing.expect(storage.overlaps(frame_buffer[1..4]));
+    try std.testing.expect(storage.overlaps(read_close[0..1]));
+    try std.testing.expect(storage.overlaps(compose[2..6]));
+    try std.testing.expect(storage.overlaps(std.mem.sliceAsBytes(nodes[0..])));
+    try std.testing.expect(storage.overlaps(write_buffer[0..1]));
+    try std.testing.expect(storage.overlaps(write_close[3..4]));
+    try std.testing.expect(storage.overlaps(mask_scratch[0..2]));
+
+    var outside: [8]u8 = undefined;
+    try std.testing.expect(!storage.overlaps(&outside));
+    try std.testing.expect(!storage.overlaps(&.{}));
+}
+
+test "Split: a read-side close gates later data writes" {
+    const SilentSink = struct {
+        pub fn send_obligation(self: *@This(), outgoing: Frame) WebSocketError!void {
+            _ = self;
+            _ = outgoing;
+        }
+
+        pub fn is_closed(self: *const @This()) bool {
+            _ = self;
+            return false;
+        }
+
+        pub fn failure(self: *const @This()) ?WebSocketError {
+            _ = self;
+            return null;
+        }
+    };
+
+    var peer = EncodedStream(32){};
+    var close_storage: [8]u8 = undefined;
+    try append_masked(&peer, try Frame.close(1000, "", &close_storage), .{ 1, 2, 3, 4 });
+    var reader = peer.reader();
+
+    var parts: SplitRig(16, 2, 32, 8, 0, 64) = .{};
+    try parts.init(&reader, .{ .role = .server });
+
+    var sink: SilentSink = .{};
+    const incoming = try parts.split.read_frame_with(&sink);
+    try std.testing.expectEqual(split.OpCode.close, incoming.opcode);
+    try std.testing.expect(parts.split.is_closed());
+    try std.testing.expect(!parts.split.write.is_closed());
+
+    var text = [_]u8{'x'};
+    try std.testing.expectError(error.ConnectionClosed, parts.split.write_frame(Frame.text(&text)));
+    try std.testing.expectError(error.ConnectionClosed, parts.split.enqueue_frame(Frame.text(&text)));
+    try std.testing.expectEqual(@as(usize, 0), parts.split.write.tx_pending());
+
+    var reply_storage: [2]u8 = undefined;
+    try parts.split.write_frame(try Frame.close(1000, "", &reply_storage));
+    try std.testing.expectEqual(@as(usize, 4), parts.writer.written);
+}

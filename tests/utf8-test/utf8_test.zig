@@ -404,3 +404,12 @@ test "UTF-8: every partition of short valid and invalid messages agrees" {
         }
     }
 }
+
+test "UTF-8: a carried complete sequence rejects another feed" {
+    var state: utf8.State = .{
+        .carry = .{ 0xc2, 0xa2, 0 },
+        .carry_len = 2,
+    };
+
+    try std.testing.expectError(error.InvalidUtf8, state.feed(""));
+}

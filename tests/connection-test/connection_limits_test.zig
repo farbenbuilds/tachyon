@@ -412,6 +412,19 @@ test "WebSocket: tx nodes are required for automatic replies" {
         .{ .role = .server },
     ));
 
+    try std.testing.expectError(error.InvalidLength, connection.WebSocket.init(
+        &empty,
+        &writer.writer,
+        storage,
+        .{ .role = .server, .options = .{ .auto_pong = true, .auto_close = false } },
+    ));
+    try std.testing.expectError(error.InvalidLength, connection.WebSocket.init(
+        &empty,
+        &writer.writer,
+        storage,
+        .{ .role = .server, .options = .{ .auto_pong = false, .auto_close = true } },
+    ));
+
     var ws = try connection.WebSocket.init(
         &empty,
         &writer.writer,
