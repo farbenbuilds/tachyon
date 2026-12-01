@@ -368,6 +368,47 @@ pub fn next_wire_frame(bytes: []const u8, index: *usize) !WireFrame {
     };
 }
 
+/// Expected automatic replies in one observation window.
+pub const ReplyPolicy = struct {
+    /// A pong reply is allowed in this window.
+    allow_pong: bool = true,
+    /// A close reply is allowed in this window.
+    allow_close: bool = true,
+    /// Replies carry a mask, matching a client with auto mask enabled.
+    masked: bool = false,
+};
+
+/// Parses the wire bytes written since `checked_len` and checks reply shape.
+pub fn check_replies(written: []const u8, checked_len: *usize, policy: ReplyPolicy) !void {
+    var index = checked_len.*;
+    while (index < written.len) {
+        const reply = try next_wire_frame(written, &index);
+        const opcode = frame.OpCode.from_wire(reply.header.header.opcode) orelse
+            return error.TestUnexpectedResult;
+        switch (opcode) {
+            .pong => try std.testing.expect(policy.allow_pong),
+            .close => try std.testing.expect(policy.allow_close),
+            else => return error.TestUnexpectedResult,
+        }
+        try std.testing.expect(reply.header.header.fin);
+        try std.testing.expect(reply.payload.len <= 125);
+        try std.testing.expectEqual(policy.masked, reply.header.header.mask);
+    }
+    checked_len.* = index;
+}
+
+/// Seed frames shared by the connection and message fuzz targets.
+pub const seed_masked_text_hi = [_]u8{ 0x81, 0x82, 0x01, 0x02, 0x03, 0x04, 'i', 'k' };
+pub const seed_masked_fragmented_text = [_]u8{
+    0x01, 0x82, 0x05, 0x06, 0x07, 0x08, 'm', 'c',
+    0x80, 0x83, 0x05, 0x06, 0x07, 0x08, 'i', 'j',
+    'h',
+};
+pub const seed_masked_close_1000 = [_]u8{ 0x88, 0x82, 0x01, 0x02, 0x03, 0x04, 0x02, 0xea };
+pub const seed_masked_invalid_utf8 = [_]u8{ 0x81, 0x82, 0x01, 0x02, 0x03, 0x04, 0xfe, 0x60 };
+pub const seed_unmasked_text_hi = [_]u8{ 0x81, 0x02, 'h', 'i' };
+pub const seed_truncated_mask_header = [_]u8{ 0x81, 0x83, 0x01, 0x02 };
+
 /// Caller-owned connection storage plus a recording writer.
 pub fn ConnectionRig(
     comptime frame_capacity: usize,
