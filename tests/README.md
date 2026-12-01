@@ -80,11 +80,46 @@ full repository checkout.
 Run these opt-in steps from a full checkout on x86_64 Linux:
 
 ```sh
+zig build test-debug       # Debug suite only; the mutation runner uses this step
+zig build coverage         # Debug suite under kcov; requires kcov on PATH
 zig build fuzz             # replay the bundled corpus only
 zig build fuzz --fuzz=1M    # active fuzzing; omit =1M for interactive runs
 nix develop .#deep-check -c zig build valgrind -Dcpu=baseline --summary all
 zig build sanitize --summary all
 ```
+
+`zig build coverage` builds a Debug test binary with the LLVM backend and runs
+it under kcov with `--include-path` set to the repository `src/`, writing
+`zig-out/coverage` by default or the directory passed with `-Dcoverage-dir`.
+kcov needs DWARF line tables, which is why the coverage build uses the LLVM
+backend. The report only lists functions Zig compiled: unreferenced functions
+are not code-generated and are absent from the denominator rather than counted
+as uncovered, so the percentage covers reachable code, not every source line.
+The `deep-check.yml` coverage job runs the same step with the pinned
+`kcov/kcov` image because Ubuntu 24.04 does not package kcov.
+
+`scripts/mutate.py` is the operator mutation runner. It copies the working tree
+into one temporary directory per job, applies a single `ROR`, `LCR`, `AOR`,
+`CR`, or `NEG` change to one line of `src/*.zig`, and runs
+`zig build test-debug`; the checkout itself is never modified. Every result is
+appended to `<out>.jsonl` as it finishes, so an interrupted run keeps the work
+it completed. The final JSON at `--out` holds the status counts, the
+`(killed + timeout) / valid` score, the killed-only `killed / valid` score, the
+per-file and per-operator tables, and the survivor and timeout lists. Invalid
+mutants do not compile and are excluded from both scores; timeouts count as
+detected but are reported separately because a hang is weaker evidence than a
+failed assertion.
+
+```sh
+python3 scripts/mutate.py --sample 20 --jobs 4 --seed 7
+python3 scripts/mutate.py --files handshake.zig,connection.zig --jobs 4
+python3 scripts/mutate.py --jobs 4
+python3 scripts/mutate.py --only mutation-results.jsonl --jobs 4
+```
+
+The runner uses only the Python 3 standard library and needs Zig 0.17.1 on
+`PATH`; pass `--timeout` to bound a mutant and `--repo` to select another
+working tree.
 
 Ordinary Debug and ReleaseSafe tests replay every bundled fuzz corpus as well.
 `tests/fuzz-test/` has five active targets: handshake and upgrade parsing, the

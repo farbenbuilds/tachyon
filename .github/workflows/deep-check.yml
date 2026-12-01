@@ -85,3 +85,40 @@ jobs:
 
       - name: Run ReleaseSafe tests under ThreadSanitizer
         run: zig build sanitize --summary all
+
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.1
+
+      - name: Install kcov container shim
+        shell: bash
+        run: |
+          # Ubuntu 24.04 does not package kcov, so `zig build coverage` gets a
+          # kcov executable that runs the pinned image with the workspace and
+          # the build cache mounted at their host paths.
+          sudo tee /usr/local/bin/kcov >/dev/null <<'SHIM'
+          #!/bin/sh
+          exec docker run --rm --security-opt seccomp=unconfined \
+            -u "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" \
+            kcov/kcov@sha256:922f11d238ec662e323227415120f6a23f9e3f043d6cb3697106766a83c6301c kcov "$@"
+          SHIM
+          sudo chmod +x /usr/local/bin/kcov
+
+      - name: Run Debug tests under kcov
+        run: zig build coverage --summary all
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: coverage-report
+          path: zig-out/coverage

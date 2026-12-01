@@ -149,13 +149,24 @@ Library commands:
 ```sh
 zig build                   # static library
 zig build test              # Debug and ReleaseSafe suites over tests/main.zig
+zig build test-debug        # Debug suite only, as used by scripts/mutate.py
+zig build coverage          # Debug suite under kcov; requires kcov on PATH
 zig build check             # type-check library and tests
 zig build fuzz --fuzz=1M     # bounded fuzzing per target on x86_64 Linux
 zig build sanitize          # ReleaseSafe suite under ThreadSanitizer on x86_64 Linux
 nix develop .#deep-check -c zig build valgrind -Dcpu=baseline
+python3 scripts/mutate.py --jobs 4  # operator mutation run from temporary copies
 zig build autobahn-server -Doptimize=ReleaseSafe  # repository-only Autobahn echo fixture
 zig fmt --check .           # formatting gate
 ```
+
+`zig build coverage` requires kcov on `PATH` and writes `zig-out/coverage`
+unless `-Dcoverage-dir` is set; it builds the Debug suite with the LLVM backend
+because kcov needs DWARF line tables. Zig does not compile unreferenced
+functions, so they are absent from the coverage denominator. `scripts/mutate.py`
+copies the working tree per job, mutates one operator at a time, and runs
+`zig build test-debug`; see [tests/README.md](tests/README.md#deep-checks) for
+its options and score definitions.
 
 The `autobahn-server` step builds and installs `zig-out/bin/tachyon-autobahn`
 without changing the default library-only `zig build`; it requires a full
