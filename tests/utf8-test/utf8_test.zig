@@ -2,7 +2,7 @@ const std = @import("std");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const utf8 = tachyon.utf8;
 const Frame = tachyon.Frame;
@@ -286,12 +286,12 @@ test "UTF-8: streaming result matches std.unicode for random inputs" {
 test "UTF-8: fuzz streaming validation against std.unicode" {
     try std.testing.fuzz({}, fuzz_utf8_across_split, .{
         .corpus = &.{
-            utf8_fuzz_seed("A\xc2\xa2\xe2\x82\xac", 4),
-            utf8_fuzz_seed("\xf0\x90\x8d\x88", 2),
-            utf8_fuzz_seed("\xe2\x28\xa1", 1),
-            utf8_fuzz_seed("\xed\xa0\x80", 1),
-            utf8_fuzz_seed("\xf0\x90\x8d", 2),
-            utf8_fuzz_seed("", 0),
+            support.fuzz_seed(&.{ .{ .slice = "A\xc2\xa2\xe2\x82\xac" }, .{ .index = 4 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xf0\x90\x8d\x88" }, .{ .index = 2 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xe2\x28\xa1" }, .{ .index = 1 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xed\xa0\x80" }, .{ .index = 1 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xf0\x90\x8d" }, .{ .index = 2 } }),
+            support.fuzz_seed(&.{ .{ .slice = "" }, .{ .index = 0 } }),
         },
     });
 }
@@ -307,20 +307,6 @@ fn fuzz_utf8_across_split(_: void, smith: *std.testing.Smith) !void {
     } else {
         try std.testing.expectError(error.InvalidUtf8, validate_utf8_across_split(bytes, split_at));
     }
-}
-
-fn utf8_fuzz_seed(comptime bytes: []const u8, comptime split_at: usize) []const u8 {
-    // Match Zig 0.17.1's Smith.slice and Smith.index encoding for corpus replay.
-    const seed = comptime encode: {
-        std.debug.assert(bytes.len <= fuzz_max_len);
-        std.debug.assert(split_at <= bytes.len);
-        var encoded: [4 + bytes.len + 8]u8 = undefined;
-        std.mem.writeInt(u32, encoded[0..4], @intCast(bytes.len), .little);
-        @memcpy(encoded[4..][0..bytes.len], bytes);
-        std.mem.writeInt(u64, encoded[4 + bytes.len ..][0..8], split_at, .little);
-        break :encode encoded;
-    };
-    return &seed;
 }
 
 test "UTF-8: Frame.is_utf8 validates unmasked payloads and rejects ciphertext" {

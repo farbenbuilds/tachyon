@@ -150,7 +150,7 @@ Library commands:
 zig build                   # static library
 zig build test              # Debug and ReleaseSafe suites over tests/main.zig
 zig build check             # type-check library and tests
-zig build fuzz --fuzz=1M     # bounded UTF-8 fuzzing on x86_64 Linux
+zig build fuzz --fuzz=1M     # bounded fuzzing per target on x86_64 Linux
 zig build sanitize          # ReleaseSafe suite under ThreadSanitizer on x86_64 Linux
 nix develop .#deep-check -c zig build valgrind -Dcpu=baseline
 zig build autobahn-server -Doptimize=ReleaseSafe  # repository-only Autobahn echo fixture
@@ -228,10 +228,12 @@ contain no test blocks; do not add tests back to `src/`.
   case the suite ships. Compression groups 12-13 are enabled through negotiated
   permessage-deflate fixture composition. A green run is evidence only for the
   configured case set, not a full Autobahn or compression compliance claim.
-- Regular tests replay the UTF-8 fuzz corpus. Active fuzzing, Valgrind, and
+- Regular tests replay every fuzz corpus. Active fuzzing, Valgrind, and
   ThreadSanitizer run separately in the manual and weekly `deep-check.yml`
-  workflow. Fuzzing covers UTF-8 only; a full loopback echo suite remains future
-  work.
+  workflow. Fuzzing covers handshake and upgrade parsing, permessage-deflate
+  bounds and round trips, raw connection reads, message layers, and fragment
+  ordering; ThreadSanitizer reaches the two-task split, native echo, and
+  asynchronous upgrade tests in `tests/concurrency-test/`.
 
 ## Security and Protocol Rules
 
