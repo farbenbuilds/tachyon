@@ -9,6 +9,10 @@ zig-out/
 zig-cache/
 zig-pkg/
 
+# python
+__pycache__/
+*.pyc
+
 # build artifacts
 *.o
 *.a
