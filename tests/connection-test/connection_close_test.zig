@@ -291,6 +291,51 @@ test "WebSocket: invalid close code with empty reason sends an exact 1002 payloa
     try std.testing.expectEqual(server.writer.written, index);
 }
 
+test "WebSocket: data writes are refused after a close but a close is not" {
+    var empty = std.Io.Reader.fixed("");
+    var server: ConnectionRig(16, 2, 64, 8, 0, 64) = .{};
+    try server.init(&empty, .{ .role = .server });
+
+    var close_storage: [2]u8 = undefined;
+    try server.ws.write_frame(try Frame.close(1000, "", &close_storage));
+    const written_after_close = server.writer.written;
+    try std.testing.expect(server.ws.is_closed());
+
+    var text = [_]u8{'x'};
+    try std.testing.expectError(error.ConnectionClosed, server.ws.write_frame(Frame.text(&text)));
+    try std.testing.expectError(error.ConnectionClosed, server.ws.enqueue_frame(Frame.text(&text)));
+    try std.testing.expectEqual(written_after_close, server.writer.written);
+
+    var second_close_storage: [2]u8 = undefined;
+    try server.ws.write_frame(try Frame.close(1000, "", &second_close_storage));
+    try std.testing.expect(server.ws.is_closed());
+
+    var ping_payload = [_]u8{'p'};
+    try std.testing.expectError(error.ConnectionClosed, server.ws.send_control(Frame.ping(&ping_payload)));
+
+    var control_close_storage: [2]u8 = undefined;
+    try server.ws.send_control(try Frame.close(1000, "", &control_close_storage));
+    try std.testing.expect(server.ws.is_closed());
+}
+
+test "WebSocket: a 1002 reason exactly filling the close buffer is kept" {
+    var stream: EncodedStream(32) = .{};
+    var payload = [_]u8{ 0x03, 0xe7, 'a', 'b', 'c', 'd', 'e', 'f' };
+    try append_masked(&stream, Frame.close_raw(&payload), .{ 0x0a, 0x0b, 0x0c, 0x0d });
+
+    var reader = stream.reader();
+    var server: ConnectionRig(16, 2, 64, 8, 0, 32) = .{};
+    try server.init(&reader, .{ .role = .server });
+
+    try std.testing.expectError(error.InvalidCloseCode, server.ws.read_frame());
+    try std.testing.expect(server.ws.is_closed());
+
+    var index: usize = 0;
+    const reply = try next_wire_frame(server.bytes(), &index);
+    try std.testing.expectEqualSlices(u8, &.{ 0x03, 0xea, 'a', 'b', 'c', 'd', 'e', 'f' }, reply.payload);
+    try std.testing.expectEqual(server.writer.written, index);
+}
+
 test "WebSocket: close buffer too small drops the 1002 reason" {
     var stream: EncodedStream(16) = .{};
     var payload = [_]u8{ 0x03, 0xe7, 'b', 'a', 'd' };

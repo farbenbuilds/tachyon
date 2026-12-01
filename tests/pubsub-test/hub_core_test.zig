@@ -499,3 +499,68 @@ test "PubSub: storage overlap check ignores empty and disjoint slices" {
     try std.testing.expect(storage.overlaps(std.mem.sliceAsBytes(&rig.topics)));
     try std.testing.expect(storage.overlaps(std.mem.sliceAsBytes(&rig.topic_index)));
 }
+
+test "PubSub: is_subscribed rejects invalid names" {
+    var rig: PubSubRig(1, 1, 4, 2) = .{};
+    try rig.init();
+    var fleet: PubSubFleet(1, 8, 2, 32, 8, 0, 32) = .{};
+    try fleet.init(.{ .role = .server });
+    const ws = fleet.ws(0);
+    _ = try rig.hub.subscribe(ws, "room");
+
+    try std.testing.expect(!rig.hub.is_subscribed(ws, ""));
+    try std.testing.expect(!rig.hub.is_subscribed(ws, "too-long"));
+    try std.testing.expect(rig.hub.is_subscribed(ws, "room"));
+}
+
+test "PubSub: a tombstone keeps later collisions reachable" {
+    var rig: PubSubRig(2, 2, 1, 4) = .{};
+    try rig.init();
+    var fleet: PubSubFleet(1, 8, 2, 32, 8, 0, 32) = .{};
+    try fleet.init(.{ .role = .server });
+    const ws = fleet.ws(0);
+
+    _ = try rig.hub.subscribe(ws, "a");
+    _ = try rig.hub.subscribe(ws, "e");
+    try std.testing.expect(rig.hub.is_subscribed(ws, "e"));
+
+    try rig.hub.unsubscribe(ws, "a");
+    try std.testing.expect(!rig.hub.is_subscribed(ws, "a"));
+    try std.testing.expect(rig.hub.is_subscribed(ws, "e"));
+    try std.testing.expectEqual(@as(usize, 1), rig.hub.topic_count());
+
+    // Removing the remaining topic probes across the tombstone left by "a".
+    try rig.hub.unsubscribe(ws, "e");
+    try std.testing.expectEqual(@as(usize, 0), rig.hub.topic_count());
+    try std.testing.expectEqual(@as(usize, 0), rig.hub.subscription_count());
+}
+
+test "PubSub: insertion wraps around and reuses a tombstoned slot" {
+    var rig: PubSubRig(3, 3, 1, 8) = .{};
+    try rig.init();
+    var fleet: PubSubFleet(1, 8, 2, 32, 8, 0, 32) = .{};
+    try fleet.init(.{ .role = .server });
+    const ws = fleet.ws(0);
+
+    // "g" and "w" share a home slot, and "o" occupies the slot after it, so
+    // adding "w" wraps past the end of the index back to slot zero.
+    _ = try rig.hub.subscribe(ws, "g");
+    _ = try rig.hub.subscribe(ws, "o");
+    _ = try rig.hub.subscribe(ws, "w");
+    try std.testing.expectEqual(@as(usize, 3), rig.hub.topic_count());
+    try std.testing.expect(rig.hub.is_subscribed(ws, "w"));
+
+    try rig.hub.unsubscribe(ws, "g");
+    try std.testing.expect(!rig.hub.is_subscribed(ws, "g"));
+
+    // The re-inserted name lands on the tombstone left by the first insert.
+    _ = try rig.hub.subscribe(ws, "g");
+    try std.testing.expect(rig.hub.is_subscribed(ws, "g"));
+    try std.testing.expect(rig.hub.is_subscribed(ws, "o"));
+    try std.testing.expect(rig.hub.is_subscribed(ws, "w"));
+    try std.testing.expectEqual(@as(usize, 3), rig.hub.topic_count());
+
+    _ = try rig.hub.unsubscribe_all(ws);
+    try std.testing.expectEqual(@as(usize, 0), rig.hub.topic_count());
+    try std.testing.expectEqual(@as(usize, 0), rig.hub.subscription_count());
+}

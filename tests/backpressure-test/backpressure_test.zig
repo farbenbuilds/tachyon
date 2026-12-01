@@ -244,3 +244,58 @@ test "Backpressure: reset keeps limits and clears the phase" {
     try std.testing.expectEqual(@as(usize, 0), flow.state.queued_frames);
     try std.testing.expectEqual(limits.high_water_bytes, flow.state.limits.high_water_bytes);
 }
+
+test "Backpressure: equal low and high watermarks are valid" {
+    const equal_bytes = try (Limits{
+        .high_water_bytes = 8,
+        .low_water_bytes = 8,
+        .high_water_frames = 2,
+    }).validate();
+    try std.testing.expectEqual(@as(usize, 8), equal_bytes.low_water_bytes);
+
+    const equal_frames = try (Limits{
+        .high_water_bytes = 8,
+        .high_water_frames = 2,
+        .low_water_frames = 2,
+    }).validate();
+    try std.testing.expectEqual(@as(usize, 2), equal_frames.low_water_frames);
+
+    // A queue at the high mark resumes exactly when it reaches the equal low
+    // mark rather than waiting for a fully drained queue.
+    var flow = try Flow.init(.{
+        .high_water_bytes = 4,
+        .low_water_bytes = 4,
+        .high_water_frames = 2,
+        .low_water_frames = 2,
+    });
+    try std.testing.expectEqual(Action.pause_producer, try flow.enqueue_data(Charge.frame(4)));
+    try std.testing.expectEqual(Action.resume_producer, try flow.flushed(.{ .bytes = 4, .frames = 1 }));
+    try std.testing.expectEqual(Phase.writable, flow.state.phase);
+}
+
+test "Backpressure: idle requires both counters at zero" {
+    const limits = try (Limits{ .high_water_bytes = 8, .high_water_frames = 2 }).validate();
+
+    try std.testing.expect((State{ .limits = limits }).is_idle());
+    try std.testing.expect(!(State{ .limits = limits, .queued_frames = 1 }).is_idle());
+    try std.testing.expect(!(State{ .limits = limits, .queued_bytes = 1 }).is_idle());
+}
+
+test "Backpressure: close and abort are terminal when repeated" {
+    var flow = try Flow.init(.{
+        .high_water_bytes = 8,
+        .high_water_frames = 2,
+    });
+    try std.testing.expectEqual(Action.close_transport, try flow.close());
+    try std.testing.expectEqual(Action.none, try flow.close());
+    try std.testing.expectEqual(Phase.closed, flow.state.phase);
+
+    var aborted = try Flow.init(.{
+        .high_water_bytes = 8,
+        .high_water_frames = 2,
+    });
+    try std.testing.expectEqual(Action.terminate_transport, try aborted.abort());
+    try std.testing.expectEqual(Action.none, try aborted.close());
+    try std.testing.expectEqual(Action.none, try aborted.abort());
+    try std.testing.expectEqual(Phase.aborted, aborted.state.phase);
+}
