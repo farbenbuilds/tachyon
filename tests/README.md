@@ -101,9 +101,11 @@ The `deep-check.yml` coverage job runs the same step with the pinned
 `scripts/mutate.py` is the operator mutation runner. It copies the working tree
 into one temporary directory per job, applies a single `ROR`, `LCR`, `AOR`,
 `CR`, or `NEG` change to one line of `src/*.zig`, and runs
-`zig build test-debug`; the checkout itself is never modified. Every result is
-appended to `<out>.jsonl` as it finishes, so an interrupted run keeps the work
-it completed. The final JSON at `--out` holds the status counts, the
+`zig build test-debug`; the checkout itself is never modified, and the temporary
+copies are removed when the run ends unless `--work-dir` names them. Every
+result is appended to the `--out` path with its extension replaced by `.jsonl`
+(`mutation-results.jsonl` by default) as it finishes, so an interrupted run
+keeps the work it completed. The final JSON at `--out` holds the status counts, the
 `(killed + timeout) / valid` score, the killed-only `killed / valid` score, the
 per-file and per-operator tables, and the survivor and timeout lists. Invalid
 mutants do not compile and are excluded from both scores; timeouts count as
@@ -119,7 +121,9 @@ python3 scripts/mutate.py --only mutation-results.jsonl --jobs 4
 
 The runner uses only the Python 3 standard library and needs Zig 0.17.1 on
 `PATH`; pass `--timeout` to bound a mutant and `--repo` to select another
-working tree.
+working tree. Each job first builds and runs the unmutated suite without a
+timeout, so a cold cache cannot turn its first mutant into a false timeout, and
+a failing baseline stops the run with exit status 1.
 
 Ordinary Debug and ReleaseSafe tests replay every bundled fuzz corpus as well.
 `tests/fuzz-test/` has five active targets: handshake and upgrade parsing, the
