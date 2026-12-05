@@ -13,6 +13,9 @@ zig-pkg/
 __pycache__/
 *.pyc
 
+# scripts/mutate.py output
+mutation-results.json*
+
 # build artifacts
 *.o
 *.a

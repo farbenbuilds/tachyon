@@ -28,8 +28,10 @@ Scores:
 timeout counts as detected because a hang changes behavior, but it is weaker
 evidence than a failed assertion, so both scores are reported.
 
-Results are appended to ``<out>.jsonl`` after every mutant, so a crash keeps
-everything that finished. The final summary is written atomically to ``--out``.
+Results are appended to ``--out`` with its extension replaced by ``.jsonl``
+after every mutant, so a crash keeps everything that finished. The final
+summary is written atomically to ``--out``. A temporary work root is removed
+when the run ends; a ``--work-dir`` root is kept.
 Python 3 standard library only.
 """
 
@@ -205,6 +207,10 @@ def copy_tree(repo, destination):
     shutil.copytree(repo, destination, ignore=ignore, symlinks=True)
 
 
+class BaselineError(RuntimeError):
+    pass
+
+
 class Worker:
     def __init__(self, work_dir, zig, timeout, processes, process_lock):
         self.work_dir = work_dir
@@ -213,6 +219,31 @@ class Worker:
         self.processes = processes
         self.process_lock = process_lock
         self.files = {}
+
+    def warm_up(self):
+        """Build and run the unmutated suite once, without the mutant timeout.
+
+        A fresh copy has an empty local cache, so its first build can take far
+        longer than a mutant rebuild. Timing that build would report a false
+        timeout, which the score counts as detected.
+        """
+        proc = subprocess.Popen(
+            [self.zig, "build", "test-debug", "--color", "off"],
+            cwd=self.work_dir,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        with self.process_lock:
+            self.processes.add(proc.pid)
+        output, _ = proc.communicate()
+        with self.process_lock:
+            self.processes.discard(proc.pid)
+        if proc.returncode != 0:
+            text = (output or b"").decode("utf-8", errors="replace")
+            tail = "\n".join(text.splitlines()[-20:])
+            raise BaselineError("unmutated test-debug failed in {}:\n{}".format(self.work_dir, tail))
 
     def run(self, mutant):
         path = os.path.join(self.work_dir, "src", mutant["file"])
@@ -432,7 +463,7 @@ def main(argv):
         print("error: zig executable not found; put zig 0.17.1 on PATH or pass --zig", file=sys.stderr)
         return 1
     out = os.path.abspath(args.out)
-    log_path = out + ".jsonl"
+    log_path = os.path.splitext(out)[0] + ".jsonl"
     if args.only and os.path.abspath(args.only) == log_path:
         print("error: --only log and --out log are the same file; use a different --out", file=sys.stderr)
         return 1
@@ -461,16 +492,26 @@ def main(argv):
     processes = set()
     process_lock = threading.Lock()
     write_lock = threading.Lock()
+    abort = threading.Event()
     started = time.monotonic()
     results = []
 
     def worker_task(mutant):
+        if abort.is_set():
+            return None
         worker = getattr(locals_, "worker", None)
         if worker is None:
             index, work_dir = available.get()
-            copy_tree(repo, work_dir)
-            worker = Worker(work_dir, zig, args.timeout, processes, process_lock)
-            worker.index = index
+            try:
+                copy_tree(repo, work_dir)
+                worker = Worker(work_dir, zig, args.timeout, processes, process_lock)
+                worker.index = index
+                print("[w{}] warming up the unmutated suite".format(index), flush=True)
+                worker.warm_up()
+            except BaseException:
+                abort.set()
+                available.put((index, work_dir))
+                raise
             locals_.worker = worker
         try:
             status, seconds, output = worker.run(mutant)
@@ -479,17 +520,21 @@ def main(argv):
         return worker.index, status, seconds, output, mutant
 
     print(
-        "candidates={} selected={} jobs={} timeout={}s".format(len(mutants), len(mutants), args.jobs, args.timeout),
+        "candidates={} selected={} jobs={} timeout={}s".format(candidates_total, len(mutants), args.jobs, args.timeout),
         flush=True,
     )
     print("work tree copies: {}".format(work_root), flush=True)
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs)
     log = open(log_path, "w", encoding="utf-8")
     summary = None
+    baseline_failed = False
     try:
         futures = [executor.submit(worker_task, mutant) for mutant in mutants]
         for future in concurrent.futures.as_completed(futures):
-            index, status, seconds, output, mutant = future.result()
+            outcome = future.result()
+            if outcome is None:
+                continue
+            index, status, seconds, output, mutant = outcome
             result = {
                 "worker": index,
                 "status": status,
@@ -509,6 +554,9 @@ def main(argv):
             with write_lock:
                 log.write(json.dumps(result) + "\n")
                 log.flush()
+    except BaselineError as error:
+        baseline_failed = True
+        print("error: {}".format(error), file=sys.stderr)
     except KeyboardInterrupt:
         process_lock.acquire()
         for pid in processes:
@@ -521,6 +569,8 @@ def main(argv):
     finally:
         log.close()
         executor.shutdown(wait=True, cancel_futures=True)
+        if not args.work_dir:
+            shutil.rmtree(work_root, ignore_errors=True)
         elapsed = round(time.monotonic() - started, 1)
         summary = summarize(results, candidates_total, len(mutants), elapsed)
         write_summary(out, summary)
@@ -528,7 +578,7 @@ def main(argv):
         print()
         print("Summary: {}".format(out))
         print("Incremental log: {}".format(log_path))
-    return 0
+    return 1 if baseline_failed else 0
 
 
 if __name__ == "__main__":
