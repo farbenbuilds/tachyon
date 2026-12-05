@@ -47,4 +47,12 @@ test {
     _ = @import("handshake-test/handshake_client_test.zig");
     _ = @import("handshake-test/extensions_test.zig");
     _ = @import("upgrade-test/upgrade_test.zig");
+    _ = @import("fuzz-test/handshake_fuzz_test.zig");
+    _ = @import("fuzz-test/deflate_fuzz_test.zig");
+    _ = @import("fuzz-test/connection_fuzz_test.zig");
+    _ = @import("fuzz-test/message_fuzz_test.zig");
+    _ = @import("fuzz-test/state_fuzz_test.zig");
+    _ = @import("concurrency-test/split_concurrency_test.zig");
+    _ = @import("concurrency-test/echo_concurrency_test.zig");
+    _ = @import("concurrency-test/upgrade_concurrency_test.zig");
 }

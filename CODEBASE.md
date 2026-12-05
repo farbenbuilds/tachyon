@@ -72,7 +72,10 @@ fixture's negotiated permessage-deflate composition. The current full gate run
 reports 517 cases: 511 passed, 0 failed, 3 non-strict (6.4.2-6.4.4), and 3
 informational; all 216 cases in groups 12-13 passed. A green run remains
 evidence only for that case set, not a full Autobahn or compression compliance
-claim. Fuzz and full loopback echo suites remain planned integration work.
+claim. Regular tests replay every fuzz corpus; the manual and weekly deep
+checks run active fuzzing across the handshake, deflate, connection, message,
+and fragment-ordering targets, Valgrind Memcheck, and ThreadSanitizer over the
+loopback concurrency tests on x86_64 Linux.
 
 See [Target Source Layout](#target-source-layout) for the module list and
 `tests/README.md` for the test categories.
@@ -370,6 +373,13 @@ or queue failure still latches the send error. A close returned under
 either half is closed. `Split.read_frame` uses its write half as the sink;
 `read_frame_with` accepts another sink.
 
+The halves add no synchronization. When the read and write halves run on
+different threads or tasks, the caller must serialize every write-half access:
+application `write_frame` and `flush` calls plus the obligation sink passed to
+`read_frame`. The read half forwards automatic pong and close replies into
+`send_obligation`, which writes and flushes the same transmit state, so a sink
+shared with application writes needs the same caller lock.
+
 Storage is caller-owned and nothing allocates. `ReadStorage` holds
 `frame_buffer` for one inbound payload, `close_buffer` for a synthesized 1002
 reply, and a constructor-required `compose_buffer` that the read path never
@@ -420,9 +430,9 @@ policy, and the transmit queue still belong to zslay.
 | `src/upgrade.zig` | Implemented: RFC 6455 server upgrade call order over the validated `handshake` request and response primitives, including the accept GUID and accept-token derivation, `incoming` validation without writing, split construction from caller storage before the 101 write and flush, the forced server role, `upgrade_with_extensions`, and `upgrade_async` over `std.Io.Future`. |
 | `tests/main.zig` | Aggregates every category test file for the Debug and ReleaseSafe test steps. |
 | `tests/support.zig` | Shared fixtures and test-only protocol readers and writers. |
-| `tests/<category>-test/` | Unit coverage grouped by area: module, error, backpressure, frame, UTF-8, stream, pub/sub, fragment, connection, split, native stream, deflate, handshake, and upgrade. |
+| `tests/<category>-test/` | Unit coverage grouped by area: module, error, backpressure, frame, UTF-8, stream, pub/sub, fragment, connection, split, native stream, deflate, handshake, upgrade, fuzz targets, and two-task concurrency. |
 | `tests/autobahn-test/server.zig` | Repository-only Autobahn echo fixture executable, built by the `autobahn-server` step and run by `.github/workflows/autobahn.yml`; not imported by `tests/main.zig`. |
-| `tests/<integration>-test/` | Autobahn fixture and workflow implemented under `tests/autobahn-test/`; fuzz and full loopback suites remain planned. |
+| `tests/<integration>-test/` | Autobahn fixture and workflow implemented under `tests/autobahn-test/`; small two-task loopback exchanges live in `tests/concurrency-test/`, and a full loopback echo suite remains future work. |
 | `examples/` | Opt-in echo servers and client; raw-frame echo behavior and full-checkout requirement documented in `examples/README.md`. |
 | `benches/load_test.zig` | Zig load generator for client handshakes, echo throughput, and per-second Msg/sec reporting. |
 | `benches/unmask.zig` | Zig unmask throughput benchmark over a 64 MiB payload. |
@@ -438,8 +448,10 @@ accept-token names from `src/upgrade.zig`. Treat the pair as one dependency
 unit rather than a strict ordering.
 
 The unit suite under `tests/` is current, and `tests/main.zig` is its only
-aggregator. The native-stream tests use an ephemeral loopback TCP pair through
-the caller's `std.Io`; they are the only loopback exception in the unit suite.
+aggregator. The native-stream tests and the concurrency tests use ephemeral
+loopback TCP pairs through the caller's `std.Io`; the concurrency tests run
+small two-task split, native echo, and asynchronous upgrade exchanges over
+those pairs. A full loopback echo suite remains future integration work.
 The Autobahn integration fixture and gate are implemented:
 `tests/autobahn-test/server.zig` is built by the `autobahn-server` step with
 `-Doptimize=ReleaseSafe` (a full checkout is required because the package
@@ -447,9 +459,8 @@ excludes `tests/`), and `.github/workflows/autobahn.yml` runs the configured cas
 set `1-7, 9-10, and 12-13`. Groups 8 and 11 have no cases in the pinned
 testsuite, and the action's default list omits them, so the gate covers every
 case the suite ships. Compression groups 12-13 are enabled through the fixture's
-negotiated permessage-deflate composition. Fuzz and full loopback echo suites
-remain planned integration work. A green workflow run is evidence only for the
-configured case set, not a full Autobahn or compression compliance claim.
+negotiated permessage-deflate composition. A green workflow run is evidence only
+for the configured case set, not a full Autobahn or compression compliance claim.
 Library sources contain no test blocks.
 
 The target layout deliberately contains no `src/close.zig` or `src/mask.zig`.
@@ -1047,7 +1058,7 @@ Build files:
 
 | File | Purpose |
 | --- | --- |
-| `build.zig` | Public `tachyon` module, static library, Debug and ReleaseSafe tests over `tests/main.zig`, `check` step, and repository-only `autobahn-server`, `examples`, and `benches` steps. |
+| `build.zig` | Public `tachyon` module, static library, Debug and ReleaseSafe tests over `tests/main.zig`, `test-debug` and `check` steps, and opt-in `autobahn-server`, `examples`, `benches`, `fuzz`, `valgrind`, `coverage`, and `sanitize` steps. |
 | `build.zig.zon` | Package metadata, minimum Zig version, zslay dependency, and the runtime-only published paths: build files, generated zon2nix views, `flake.nix`, `flake.lock`, `src/`, `LICENSE`, and `README.md`. |
 | `build.zig.zon.nix` | Generated by zon2nix so the flake can prefetch every package dependency for offline Nix builds. |
 | `build.zig.zon.json`, `build.zig.zon.txt` | Generated dependency metadata and URL lists for audits and tooling. |
@@ -1059,8 +1070,8 @@ Build files:
   roster and workflow.
 - `CODING_CONVENTION.md` defines the Zig style and safety contract.
 - `CONTRIBUTE.md` covers setup, checks, commits, and the manual release.
-- `CI_CD_PIPELINE.md` records the implemented lint, test, Autobahn, and
-  benchmark workflows plus the manual release process; there is no publish
+- `CI_CD_PIPELINE.md` records the implemented lint, test, Autobahn, benchmark,
+  and deep-check workflows plus the manual release process; there is no publish
   workflow.
 - `tests/README.md` documents the test tree, aggregator, category naming, and
   run commands.

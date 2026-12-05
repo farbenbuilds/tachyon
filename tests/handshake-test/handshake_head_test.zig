@@ -1,7 +1,7 @@
 const std = @import("std");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const handshake = tachyon.handshake;
 const handshake_valid_request = support.handshake_valid_request;
@@ -77,4 +77,54 @@ test "Handshake: read_head accepts an exact-fit buffer and rejects one byte shor
     var short: [handshake_valid_request.len - 1]u8 = undefined;
     var short_reader = std.Io.Reader.fixed(handshake_valid_request);
     try std.testing.expectError(error.BufferTooShort, handshake.read_head(&short_reader, &short));
+}
+
+test "Handshake: read_head accepts a four-byte empty head" {
+    var storage: [4]u8 = undefined;
+    var reader = std.Io.Reader.fixed("\r\n\r\n");
+
+    const head = try handshake.read_head(&reader, &storage);
+    try std.testing.expectEqualStrings("\r\n\r\n", head);
+}
+
+test "Handshake: read_head copies at most the remaining storage per chunk" {
+    var source_bytes: [128]u8 = @splat('A');
+    var source = std.Io.Reader.fixed(&source_bytes);
+    var chunk_buffer: [9]u8 = undefined;
+    var limited = std.Io.Reader.limited(&source, .limited(source_bytes.len), &chunk_buffer);
+    var storage: [16]u8 = undefined;
+
+    try std.testing.expectError(error.BufferTooShort, handshake.read_head(&limited.interface, &storage));
+}
+
+test "Handshake: read_head storage regions that touch the reader buffer are distinct" {
+    const wire = handshake_valid_request;
+
+    var after: [wire.len + 256]u8 = undefined;
+    @memcpy(after[0..wire.len], wire);
+    var after_reader = std.Io.Reader.fixed(after[0..wire.len]);
+    const after_head = try handshake.read_head(&after_reader, after[wire.len..]);
+    try std.testing.expectEqualStrings(wire, after_head);
+
+    var before: [256 + wire.len]u8 = undefined;
+    @memcpy(before[256..][0..wire.len], wire);
+    var before_reader = std.Io.Reader.fixed(before[256..][0..wire.len]);
+    const before_head = try handshake.read_head(&before_reader, before[0..256]);
+    try std.testing.expectEqualStrings(wire, before_head);
+
+    var overlap_after: [wire.len + 256]u8 = undefined;
+    @memcpy(overlap_after[0..wire.len], wire);
+    var overlap_after_reader = std.Io.Reader.fixed(overlap_after[0..wire.len]);
+    try std.testing.expectError(
+        error.BufferTooShort,
+        handshake.read_head(&overlap_after_reader, overlap_after[wire.len - 1 ..]),
+    );
+
+    var overlap_before: [256 + wire.len]u8 = undefined;
+    @memcpy(overlap_before[256..][0..wire.len], wire);
+    var overlap_before_reader = std.Io.Reader.fixed(overlap_before[256..][0..wire.len]);
+    try std.testing.expectError(
+        error.BufferTooShort,
+        handshake.read_head(&overlap_before_reader, overlap_before[0 .. 256 + 1]),
+    );
 }

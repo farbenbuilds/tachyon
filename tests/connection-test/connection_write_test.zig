@@ -2,7 +2,7 @@ const std = @import("std");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const connection = tachyon.connection;
 const Frame = tachyon.Frame;
@@ -94,6 +94,56 @@ test "WebSocket: masked vectored writes chunk through scratch and preserve offse
     @memcpy(&plaintext, wire_frame.payload);
     zslay.mask(&plaintext, key, 0);
     try std.testing.expectEqualStrings("abcdefghij", &plaintext);
+}
+
+test "WebSocket: masked payload equal to the threshold composes in the write buffer" {
+    const seed: [connection.mask_seed_len]u8 = @splat(0x2c);
+    var empty = std.Io.Reader.fixed("");
+    var client: ConnectionRig(16, 2, 64, 8, 4, 64) = .{};
+    try client.init(&empty, .{
+        .role = .client,
+        .mask_keys = connection.MaskKeySource.from_seed(seed),
+    });
+    client.ws.set_writev_threshold(16);
+
+    var payload: [20]u8 = @splat(0x5a);
+    try client.ws.write_frame(Frame.binary(&payload));
+
+    // The header step streams one scratch chunk; the remaining payload equals
+    // the threshold and must take the composition path, not another chunk.
+    try std.testing.expectEqual(@as(usize, 2), client.writer.drain_calls);
+    try std.testing.expectEqual(@as(usize, 26), client.writer.written);
+
+    var index: usize = 0;
+    const wire_frame = try next_wire_frame(client.bytes(), &index);
+    const key = wire_frame.header.masking_key.?;
+    var plaintext: [20]u8 = undefined;
+    @memcpy(&plaintext, wire_frame.payload);
+    zslay.mask(&plaintext, key, 0);
+    try std.testing.expectEqualSlices(u8, &payload, &plaintext);
+    try std.testing.expectEqual(client.writer.written, index);
+}
+
+test "WebSocket: disabled writev keeps masked payload on the composed path" {
+    const seed: [connection.mask_seed_len]u8 = @splat(0x2d);
+    var empty = std.Io.Reader.fixed("");
+    var client: ConnectionRig(16, 2, 15, 8, 4, 64) = .{};
+    try client.init(&empty, .{
+        .role = .client,
+        .mask_keys = connection.MaskKeySource.from_seed(seed),
+    });
+    client.ws.set_writev(false);
+    client.ws.set_writev_threshold(0);
+
+    var payload: [17]u8 = @splat(0x6b);
+    try client.ws.write_frame(Frame.binary(&payload));
+
+    // The header and nine payload bytes share one composition write; the
+    // remaining eight bytes are written in one chunk even though the payload
+    // exceeds the threshold and a mask scratch buffer exists.
+    try std.testing.expectEqual(@as(usize, 2), client.writer.drain_calls);
+    try std.testing.expectEqual(@as(usize, 23), client.writer.written);
+    try std.testing.expectEqual(@as(usize, 1), client.writer.max_iovecs);
 }
 
 test "WebSocket: empty mask scratch falls back to the copied path" {

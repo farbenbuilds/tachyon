@@ -18,6 +18,13 @@
 //! `auto_close` off, or for a masked close delivered unvalidated when
 //! `auto_apply_mask` is off, the close is returned without setting `closed`,
 //! matching unsplit parity.
+//!
+//! The halves add no synchronization. When reads and writes run on different
+//! threads or tasks, the caller serializes every write-half call: application
+//! `write_frame` and `flush` calls plus the obligation sink passed to
+//! `read_frame`. The read half forwards automatic pong and close replies into
+//! `send_obligation`, which writes and flushes the same transmit state, so a
+//! shared sink must take the lock that application writes use.
 
 const std = @import("std");
 const zslay = @import("zslay");
