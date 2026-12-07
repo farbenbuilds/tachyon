@@ -65,7 +65,7 @@ jobs:
         run: zig build autobahn-server -Doptimize=ReleaseSafe
 
       - name: Run Autobahn testsuite
-        uses: farbenbuilds/autobahn-action@1c4d57b3ca48e1ddf742e5ae1ab4ce5b51625b36 # v1
+        uses: farbenbuilds/autobahn-action@21063a3c9e3094f1595674c26cf01ce10c9dee64 # v1
         with:
           url: ws://127.0.0.1:9001
           server-command: ./zig-out/bin/tachyon-autobahn
