@@ -216,7 +216,7 @@ fn fuzz_fragments(_: void, smith: *std.testing.Smith) !void {
     const frame_count = smith.index(max_frames + 1);
 
     for (frames[0..frame_count], 0..) |*frame, index| {
-        const opcode = opcodeFromIndex(smith.index(model_function_count)) orelse return error.TestUnexpectedResult;
+        const opcode = opcode_from_index(smith.index(model_function_count)) orelse return error.TestUnexpectedResult;
         const fin = smith.boolWeighted(1, 1);
         const rsv1 = smith.boolWeighted(1, 1);
         const payload_len = smith.slice(&payload_storage[index]);
@@ -229,7 +229,7 @@ fn fuzz_fragments(_: void, smith: *std.testing.Smith) !void {
     try check_reader_state(frames[0..frame_count]);
 }
 
-fn opcodeFromIndex(index: usize) ?OpCode {
+fn opcode_from_index(index: usize) ?OpCode {
     return switch (index) {
         0 => .text,
         1 => .binary,

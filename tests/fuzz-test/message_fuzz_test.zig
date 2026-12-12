@@ -73,7 +73,12 @@ fn fuzz_messages(_: void, smith: *std.testing.Smith) !void {
     try run_compressed_message(input, .server, max_message_size, null);
     try run_compressed_message(input, .client, max_message_size, tachyon.MaskKeySource.from_seed(@splat(0x55)));
     try run_compressed_limit(.server, max_message_size, null, input_seed_byte(input));
-    try run_compressed_limit(.client, max_message_size, tachyon.MaskKeySource.from_seed(@splat(0x66)), input_seed_byte(input));
+    try run_compressed_limit(
+        .client,
+        max_message_size,
+        tachyon.MaskKeySource.from_seed(@splat(0x66)),
+        input_seed_byte(input),
+    );
 }
 
 fn input_seed_byte(input: []const u8) u8 {
