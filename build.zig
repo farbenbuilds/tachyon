@@ -63,7 +63,12 @@ pub fn build(b: *std.Build) void {
     const lib = b.addLibrary(.{
         .linkage = .static,
         .name = "tachyon",
-        .root_module = mod,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/c_api.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "zslay", .module = zslay }},
+        }),
     });
     b.installArtifact(lib);
     b.installFile("include/tachyon.h", "include/tachyon.h");

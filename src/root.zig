@@ -177,9 +177,3 @@ pub const PubSubSubscribeError = pubsub.SubscribeError;
 pub const PubSubPublishError = pubsub.PublishError;
 pub const required_name_bytes = pubsub.required_name_bytes;
 pub const required_index_capacity = pubsub.required_index_capacity;
-
-// Force the C ABI module into the compilation unit so its `export` functions
-// reach the static library even when no Zig caller references them.
-comptime {
-    _ = c_api;
-}
