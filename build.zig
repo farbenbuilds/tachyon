@@ -68,8 +68,16 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(lib);
     b.installFile("include/tachyon.h", "include/tachyon.h");
 
+    const c_api_smoke_target = if (target.query.isNative() and target.result.os.tag == .linux) blk: {
+        // Nix build sandboxes lack the host /lib64 loader, so a dynamically
+        // linked C smoke cannot be spawned there. A musl static executable is
+        // still native code and keeps the smoke runnable without a loader.
+        var query = target.query;
+        query.abi = .musl;
+        break :blk b.resolveTargetQuery(query);
+    } else target;
     const c_api_smoke_module = b.createModule(.{
-        .target = target,
+        .target = c_api_smoke_target,
         .optimize = optimize,
         .link_libc = true,
     });
