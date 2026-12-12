@@ -24,7 +24,7 @@ const utf8 = @import("utf8.zig");
 pub const AbiVersion: u32 = 1;
 
 /// Version string returned by `tachyon_version_string`.
-pub const version_string = "0.1.5";
+pub const version_string = "0.1.6";
 
 pub const ResultOk: c_int = 0;
 pub const ResultProgress: c_int = 1;

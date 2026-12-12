@@ -133,7 +133,7 @@ fn encode_masked(
 
 test "C API: reports ABI version and version string" {
     try std.testing.expectEqual(@as(u32, 1), c_api.tachyon_abi_version());
-    try std.testing.expectEqualStrings("0.1.5", std.mem.span(c_api.tachyon_version_string()));
+    try std.testing.expectEqualStrings("0.1.6", std.mem.span(c_api.tachyon_version_string()));
 }
 
 test "C API: reports handle and node size and alignment" {
