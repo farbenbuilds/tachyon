@@ -93,6 +93,36 @@ is manual and weekly, not a PR gate.
 - RFC 6455 client handshake and server upgrade call order, including
   accept-token verification and explicit origin handling.
 - Bounded zero-allocation pub/sub topic hub for application-layer fanout.
+- C ABI revision 1 through `include/tachyon.h`, with a caller-owned opaque
+  handle, C recv and send callbacks, and no allocation in the library.
+
+## C API
+
+Revision 1 of the C ABI is a zero-allocation wrapper over the connection,
+UTF-8, and handshake layers. Build and install it with `zig build`:
+
+```sh
+zig build
+cc -Izig-out/include your_app.c zig-out/lib/libtachyon.a -o your_app
+```
+
+The installed header is `zig-out/include/tachyon.h` and the static library is
+`zig-out/lib/libtachyon.a`. `TACHYON_ABI_VERSION` is 1; check it with
+`tachyon_abi_version()` and record the release with `tachyon_version_string()`.
+
+The caller owns the handle storage reported by `tachyon_conn_get_size()` and
+must align it to `tachyon_conn_get_align()`. Every buffer in
+`tachyon_conn_config` is caller-owned and must outlive the handle. A client
+also supplies 32 random bytes through `mask_seed`. The recv callback returns
+positive progress, zero only at end of stream, and a negative value on failure.
+The send callback returns positive progress, and zero or negative fails the
+call; a short send is retried. Neither callback may retain its buffer or call
+back into the handle. One handle is not thread-safe, callbacks run on the
+calling thread, and `tachyon_conn_deinit` only invalidates the handle.
+
+`tachyon_conn_read_frame` borrows the payload from the connection frame buffer
+until the next read. `tachyon_conn_write_frame` keeps the payload borrowed only
+for the call; call `tachyon_conn_flush` for a buffered writer.
 
 ## Layers
 
