@@ -28,6 +28,7 @@ the generated zon2nix views, `flake.nix`, `flake.lock`, `src/`, `LICENSE`, and
 | `tests/pubsub-test/` | `*_test.zig` | Hub capacity, duplicate and unknown topics, unsubscribe and id reuse, index churn, fanout, sender exclusion, payload borrowing, backpressure skips, reentrancy, and name lifetime. |
 | `tests/split-test/` | `*_test.zig` | Split core, reads, outbound-pressure independence, and `FragmentCollectorRead`. |
 | `tests/native-stream-test/` | `*_test.zig` | `std.Io.net.Stream` transport binding, native `WebSocket`, native `Split`, watermark delegation, and buffer-alias rejection. |
+| `tests/c-api-test/` | `*_test.zig`, `smoke.c` | C ABI revision, handle and node sizes, invalid init, UTF-8, handshake vectors, server reads with automatic pong, client masked writes, close handling, reentrancy, setters, deinit invalidation, and a C11 compile-and-run smoke built by `zig build c-api-smoke`. |
 | `tests/deflate-test/` | `*_test.zig` | Codec roundtrips, context takeover, sender windows 8 through 15 with stored fallback, output bounds, malformed input, aliasing, adapter boundaries, and RFC 7692 vectors. |
 | `tests/handshake-test/` | `*_test.zig` | Request, head, response, client handshake, and permessage-deflate offer, selection, and response subsets. |
 | `tests/upgrade-test/` | `*_test.zig` | Server upgrade call order, validation, split construction, and async borrowing. |
@@ -53,6 +54,7 @@ input coverage in [AGENTS.md](../AGENTS.md#testing-guidelines).
 zig build test              # Debug and ReleaseSafe suites over tests/main.zig
 zig build test --summary all
 zig build check             # Type-check the library and tests
+zig build c-api-smoke       # Build and run the C11 C API smoke on native targets
 zig build autobahn-server -Doptimize=ReleaseSafe  # Repository-only Autobahn echo fixture
 zig fmt --check .           # Formatting gate
 ```
