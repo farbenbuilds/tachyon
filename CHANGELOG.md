@@ -35,6 +35,18 @@ This project follows semantic versioning.
   generated views; the Nix package installs `zig-out/include` beside
   `zig-out/lib`.
 
+### Fixed
+
+- Client permessage-deflate response validation now follows RFC 7692 sections
+  7.1.1.1, 7.1.1.2, 7.1.2.1, and 7.1.2.2: unsolicited
+  `server_no_context_takeover`, `client_no_context_takeover`, and
+  `server_max_window_bits` responses are accepted, while a response that drops a
+  requested server flag or server window, or adds an unoffered
+  `client_max_window_bits`, is rejected.
+- C ABI hardening: `tachyon_conn_init` rejects handle and buffer overlap and a
+  zero-length frame buffer, accept-token derivation validates the client key,
+  and the header documents queued-payload lifetime and reset preconditions.
+
 Thanks to @namanhishere for the deep-check contribution.
 
 ## [0.1.0] - 2026-11-28
