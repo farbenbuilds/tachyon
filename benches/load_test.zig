@@ -22,7 +22,7 @@ const task_stack_len: usize = 256 * 1024;
 
 /// Disables Nagle's algorithm on POSIX sockets so request/response latency is
 /// not dominated by delayed ACKs during benchmarks.
-fn setNoDelay(stream: std.Io.net.Stream) void {
+fn set_no_delay(stream: std.Io.net.Stream) void {
     if (comptime @import("builtin").os.tag == .windows) return;
     std.posix.setsockopt(
         stream.socket.handle,
@@ -96,7 +96,7 @@ const Worker = struct {
         gpa.free(self.head);
     }
 
-    fn connectionStorage(self: *Worker) tachyon.ConnectionStorage {
+    fn connection_storage(self: *Worker) tachyon.ConnectionStorage {
         return .{
             .frame_buffer = self.frame_buffer,
             .tx_nodes = &self.tx_nodes,
@@ -107,7 +107,7 @@ const Worker = struct {
     }
 
     fn run(worker: *Worker, io: std.Io) void {
-        worker.runInner(io) catch |err| {
+        worker.run_inner(io) catch |err| {
             _ = worker.errors.fetchAdd(1, .monotonic);
             if (err != error.ConnectionClosed and !tachyon.is_eof_error(err) and err != error.IoError) {
                 std.log.debug("worker {d} ended: {s}", .{ worker.id, @errorName(err) });
@@ -115,10 +115,10 @@ const Worker = struct {
         };
     }
 
-    fn runInner(worker: *Worker, io: std.Io) !void {
+    fn run_inner(worker: *Worker, io: std.Io) !void {
         var stream = try worker.address.connect(io, .{ .mode = .stream });
         defer stream.close(io);
-        setNoDelay(stream);
+        set_no_delay(stream);
 
         var transport = try tachyon.NativeTransport.init(io, stream, .{
             .read_buffer = worker.transport_read,
@@ -135,7 +135,7 @@ const Worker = struct {
             &status,
         );
 
-        var ws = try tachyon.NativeWebSocket.init(&transport, worker.connectionStorage(), .{
+        var ws = try tachyon.NativeWebSocket.init(&transport, worker.connection_storage(), .{
             .role = .client,
             .options = .{ .max_message_size = @max(worker.payload.len + 1, min_frame_buffer_len) },
             .mask_keys = tachyon.MaskKeySource.from_seed(worker.mask_seed),

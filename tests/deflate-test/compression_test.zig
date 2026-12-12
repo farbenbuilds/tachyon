@@ -8,7 +8,7 @@ const InflaterStorage = tachyon.InflaterStorage;
 const Frame = tachyon.Frame;
 const ReaderState = tachyon.stream.ReaderState;
 
-fn codecCloseCode(err: tachyon.DeflateError) ?tachyon.zslay.StatusCode {
+fn codec_close_code(err: tachyon.DeflateError) ?tachyon.zslay.StatusCode {
     return switch (err) {
         error.MessageTooLarge => tachyon.to_close_code(error.FrameTooLarge),
         error.InvalidCompressedData, error.CompressionFailed => tachyon.to_close_code(error.ProtocolError),
@@ -77,7 +77,7 @@ test "Compression: decompressed output cap maps to 1009" {
     _ = inflater.decompress(compressed_slice, &output) catch |err| {
         try std.testing.expectEqual(
             @as(?tachyon.zslay.StatusCode, .message_too_big),
-            codecCloseCode(err),
+            codec_close_code(err),
         );
         return;
     };

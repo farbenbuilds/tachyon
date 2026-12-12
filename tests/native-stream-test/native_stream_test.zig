@@ -23,7 +23,7 @@ const Pair = struct {
 /// `std.Io.net.Stream` values, so the tests exercise the same native reader and
 /// writer paths used in production. The backlog makes connect complete before
 /// accept runs, so no test thread or task is needed.
-fn openPair(io: std.Io) !Pair {
+fn open_pair(io: std.Io) !Pair {
     const bind_address = try std.Io.net.IpAddress.parse("127.0.0.1", 0);
     var listener = try bind_address.listen(io, .{});
     errdefer listener.deinit(io);
@@ -43,7 +43,7 @@ test "Native stream: rejects empty and overlapping transport buffers" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var storage: [32]u8 = undefined;
@@ -73,7 +73,7 @@ test "Native stream: client and server exchange text frames over loopback" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var client_read_buffer: [64]u8 = undefined;
@@ -156,7 +156,7 @@ test "Native stream: split half answers a ping and exchanges text" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var client_read_buffer: [64]u8 = undefined;
@@ -247,7 +247,7 @@ test "Native stream: handshake then bind preserves coalesced frame bytes" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var client_write_buffer: [256]u8 = undefined;
@@ -294,7 +294,7 @@ test "Native stream: rejects connection and split storage aliasing the transport
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var read_buffer: [64]u8 = undefined;
@@ -345,7 +345,7 @@ test "Native stream: WebSocket delegates watermark batching and flush" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var read_buffer: [64]u8 = undefined;
@@ -395,7 +395,7 @@ test "Native stream: WebSocket forwards accessors, setters, and mask keys" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var read_buffer: [64]u8 = undefined;
@@ -482,7 +482,7 @@ test "Native stream: auto_pong setter controls automatic replies" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var client_read_buffer: [64]u8 = undefined;
@@ -553,7 +553,7 @@ test "Native stream: auto_close setter keeps a peer close non-terminal" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var client_read_buffer: [64]u8 = undefined;
@@ -613,7 +613,7 @@ test "Native stream: read failure and reset reach the connection" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var client_read_buffer: [64]u8 = undefined;
@@ -677,7 +677,7 @@ test "Native stream: write failure and reset_tx reach the connection" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var read_buffer: [64]u8 = undefined;
@@ -731,7 +731,7 @@ test "Native stream: Split forwards accessors, setters, and read_frame_with" {
     defer threaded.deinit();
     const io = threaded.io();
 
-    var pair = try openPair(io);
+    var pair = try open_pair(io);
     defer pair.close(io);
 
     var client_read_buffer: [64]u8 = undefined;

@@ -99,7 +99,7 @@ pub const Error = error{
 // Returns whether two byte ranges share memory. Empty slices never overlap, and
 // each pointer difference is taken in the positive direction so it cannot
 // overflow.
-fn slicesOverlap(a: []const u8, b: []const u8) bool {
+fn slices_overlap(a: []const u8, b: []const u8) bool {
     if (a.len == 0 or b.len == 0) return false;
     const a_start = @intFromPtr(a.ptr);
     const b_start = @intFromPtr(b.ptr);
@@ -214,11 +214,11 @@ pub const Deflater = struct {
 
         const storage_bytes: []const u8 = std.mem.asBytes(self.storage);
         const handle_bytes: []const u8 = std.mem.asBytes(self);
-        if (slicesOverlap(input, output) or
-            slicesOverlap(input, storage_bytes) or
-            slicesOverlap(input, handle_bytes) or
-            slicesOverlap(output, storage_bytes) or
-            slicesOverlap(output, handle_bytes))
+        if (slices_overlap(input, output) or
+            slices_overlap(input, storage_bytes) or
+            slices_overlap(input, handle_bytes) or
+            slices_overlap(output, storage_bytes) or
+            slices_overlap(output, handle_bytes))
         {
             return error.AliasedBuffer;
         }
@@ -236,7 +236,7 @@ pub const Deflater = struct {
 
         // Windows 8..14 use stored blocks: no LZ77 distances, so the stream is
         // valid for every negotiated window and has no history to drop.
-        if (self.config.window_bits < 15) return compressStored(input, output);
+        if (self.config.window_bits < 15) return compress_stored(input, output);
 
         // With context takeover off the compressor must not see the previous
         // message's history. An empty message is skipped above, but the next
@@ -356,11 +356,11 @@ pub const Inflater = struct {
 
         const storage_bytes: []const u8 = std.mem.asBytes(self.storage);
         const handle_bytes: []const u8 = std.mem.asBytes(self);
-        if (slicesOverlap(input, output) or
-            slicesOverlap(input, storage_bytes) or
-            slicesOverlap(input, handle_bytes) or
-            slicesOverlap(output, storage_bytes) or
-            slicesOverlap(output, handle_bytes))
+        if (slices_overlap(input, output) or
+            slices_overlap(input, storage_bytes) or
+            slices_overlap(input, handle_bytes) or
+            slices_overlap(output, storage_bytes) or
+            slices_overlap(output, handle_bytes))
         {
             return error.AliasedBuffer;
         }
@@ -384,7 +384,7 @@ pub const Inflater = struct {
         while (true) {
             const chunk = self.storage.decompressor.reader.buffered();
             if (chunk.len != 0) {
-                if (chunk.len > output.len - written_len) return self.overflowFailure();
+                if (chunk.len > output.len - written_len) return self.overflow_failure();
                 @memcpy(output[written_len..][0..chunk.len], chunk);
                 written_len += chunk.len;
                 self.storage.decompressor.reader.toss(chunk.len);
@@ -395,7 +395,7 @@ pub const Inflater = struct {
                 // A decoder that reaches `.end` saw BFINAL=1, which RFC 7692
                 // prohibits on the wire.
                 error.EndOfStream => return self.latch(error.InvalidCompressedData),
-                error.ReadFailed => return self.finishAtBoundary(output, written_len),
+                error.ReadFailed => return self.finish_at_boundary(output, written_len),
             };
         }
     }
@@ -411,12 +411,12 @@ pub const Inflater = struct {
 
     // An overflowing BFINAL block is already an RFC 7692 violation, so report
     // it ahead of a message that merely exceeds the caller buffer.
-    fn overflowFailure(self: *Inflater) Error {
+    fn overflow_failure(self: *Inflater) Error {
         if (self.storage.decompressor.final_block) return self.latch(error.InvalidCompressedData);
         return self.latch(error.MessageTooLarge);
     }
 
-    fn finishAtBoundary(self: *Inflater, output: []u8, written_len: usize) Error![]const u8 {
+    fn finish_at_boundary(self: *Inflater, output: []u8, written_len: usize) Error![]const u8 {
         const decompressor = &self.storage.decompressor;
 
         // `ReadFailed` carries the boundary signal in `err`, and only an input
@@ -436,7 +436,7 @@ pub const Inflater = struct {
         // that output belongs to the message.
         var total_len = written_len;
         const chunk = decompressor.reader.buffered();
-        if (chunk.len > output.len - total_len) return self.overflowFailure();
+        if (chunk.len > output.len - total_len) return self.overflow_failure();
         @memcpy(output[total_len..][0..chunk.len], chunk);
         total_len += chunk.len;
         decompressor.reader.toss(chunk.len);
@@ -468,7 +468,7 @@ pub const Inflater = struct {
 /// Stored blocks carry no LZ77 distances, so the payload is valid for every
 /// negotiated window 8..15. The receiver appends `00 00 ff ff` to complete the
 /// final empty stored block.
-fn compressStored(input: []const u8, output: []u8) Error![]const u8 {
+fn compress_stored(input: []const u8, output: []u8) Error![]const u8 {
     var offset: usize = 0;
     var written: usize = 0;
 
