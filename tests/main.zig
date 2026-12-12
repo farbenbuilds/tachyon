@@ -38,6 +38,7 @@ test {
     _ = @import("split-test/split_backpressure_test.zig");
     _ = @import("split-test/split_collector_test.zig");
     _ = @import("native-stream-test/native_stream_test.zig");
+    _ = @import("c-api-test/c_api_test.zig");
     _ = @import("deflate-test/deflate_test.zig");
     _ = @import("deflate-test/inflate_test.zig");
     _ = @import("deflate-test/compression_test.zig");

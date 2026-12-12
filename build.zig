@@ -66,6 +66,25 @@ pub fn build(b: *std.Build) void {
         .root_module = mod,
     });
     b.installArtifact(lib);
+    b.installFile("include/tachyon.h", "include/tachyon.h");
+
+    const c_api_smoke_module = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    const c_api_smoke = b.addExecutable(.{
+        .name = "tachyon-c-api-smoke",
+        .root_module = c_api_smoke_module,
+    });
+    c_api_smoke.root_module.addCSourceFile(.{
+        .file = b.path("tests/c-api-test/smoke.c"),
+        .flags = &.{ "-std=c11", "-Wall", "-Wextra", "-Werror" },
+    });
+    c_api_smoke.root_module.addIncludePath(b.path("include"));
+    c_api_smoke.root_module.linkLibrary(lib);
+
+    const c_api_smoke_step = b.step("c-api-smoke", "Build and run the C API smoke test");
 
     const autobahn_server = b.addExecutable(.{
         .name = "tachyon-autobahn",
@@ -106,6 +125,14 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_test_debug.step);
     test_step.dependOn(&run_test_safe.step);
 
+    if (target.query.isNative()) {
+        const run_c_api_smoke = b.addRunArtifact(c_api_smoke);
+        test_step.dependOn(&run_c_api_smoke.step);
+        c_api_smoke_step.dependOn(&run_c_api_smoke.step);
+    } else {
+        c_api_smoke_step.dependOn(&c_api_smoke.step);
+    }
+
     const test_debug_step = b.step("test-debug", "Run only the Debug test suite");
     test_debug_step.dependOn(&run_test_debug.step);
 
@@ -113,6 +140,7 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&lib.step);
     check_step.dependOn(&test_debug.step);
     check_step.dependOn(&test_safe.step);
+    check_step.dependOn(&c_api_smoke.step);
 
     const fuzz_library = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
