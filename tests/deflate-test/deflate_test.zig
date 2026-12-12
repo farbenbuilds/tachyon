@@ -11,13 +11,13 @@ const max_compressed_len = tachyon.max_compressed_len;
 const max_boundary_len: usize = 65_536;
 const text_pattern = "The quick brown fox jumps over the lazy dog. ";
 
-fn fillText(buf: []u8) void {
+fn fill_text(buf: []u8) void {
     for (buf, 0..) |*byte, index| {
         byte.* = text_pattern[index % text_pattern.len];
     }
 }
 
-fn expectRoundtrip(message: []const u8, wire: []u8, output: []u8) !void {
+fn expect_roundtrip(message: []const u8, wire: []u8, output: []u8) !void {
     var deflater_storage: DeflaterStorage = undefined;
     var deflater = try Deflater.init(&deflater_storage, .{});
     var inflater_storage: InflaterStorage = undefined;
@@ -43,8 +43,8 @@ test "Deflate: roundtrips text at boundary lengths" {
 
     const lengths = [_]usize{ 0, 1, 125, 126, 127, 65_535, 65_536 };
     for (lengths) |len| {
-        fillText(plain[0..len]);
-        try expectRoundtrip(plain[0..len], wire, output[0..len]);
+        fill_text(plain[0..len]);
+        try expect_roundtrip(plain[0..len], wire, output[0..len]);
     }
 }
 
@@ -62,7 +62,7 @@ test "Deflate: roundtrips binary at boundary lengths" {
     const lengths = [_]usize{ 0, 1, 125, 126, 127, 65_535, 65_536 };
     for (lengths) |len| {
         support.fill_deterministic(plain[0..len], @as(u64, len) +% 1);
-        try expectRoundtrip(plain[0..len], wire, output[0..len]);
+        try expect_roundtrip(plain[0..len], wire, output[0..len]);
     }
 }
 
@@ -77,7 +77,7 @@ test "Deflate: roundtrips incompressible data within the bound" {
     defer allocator.free(output);
 
     support.fill_deterministic(plain, 0x5eed_cafe_f00d_1234);
-    try expectRoundtrip(plain, wire, output);
+    try expect_roundtrip(plain, wire, output);
 }
 
 test "Deflate: roundtrips across multiple decoder windows" {
@@ -99,7 +99,7 @@ test "Deflate: roundtrips across multiple decoder windows" {
 
         // A repeating text pattern keeps Debug compression and decoding fast
         // while still forcing the decoder past its 64 KiB window buffer.
-        fillText(message);
+        fill_text(message);
 
         // Start each message from a fresh sender context so the stream is
         // self-contained after the receiver resets below.
@@ -439,7 +439,7 @@ test "Deflate: stored-block fallback roundtrips windows 8 through 14" {
 
     for ([_]u4{ 8, 9, 10, 11, 12, 13, 14 }) |bits| {
         for (lengths) |len| {
-            fillText(plain[0..len]);
+            fill_text(plain[0..len]);
             var deflater_storage: DeflaterStorage = undefined;
             var deflater = try Deflater.init(&deflater_storage, .{ .window_bits = bits });
             var inflater_storage: InflaterStorage = undefined;

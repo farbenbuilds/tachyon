@@ -39,13 +39,14 @@ changing the boundary between the two libraries.
 
 The package is complete for the fastwebsockets 0.10.0 parity baseline and the
 post-parity layers. `build.zig` and `build.zig.zon` define the public module,
-the static library, Debug and ReleaseSafe tests over `tests/main.zig`, the
-`check` step, the repository-only `autobahn-server` step, and the zslay
-dependency; the default `zig build` is library-only. `src/root.zig` re-exports
-the frame, connection, transport, message, handshake, and edge-extension layers.
-README is the user overview; CODEBASE is the detailed architecture and
-compatibility map. `build.zig.zon.nix`, `.json`, and `.txt` are generated
-zon2nix views for offline Nix builds.
+the static library, the C ABI header install, Debug and ReleaseSafe tests over
+`tests/main.zig`, the `check` step, the `c-api-smoke` executable and step, the
+repository-only `autobahn-server` step, and the zslay dependency; the default
+`zig build` is library-only. `src/root.zig` re-exports the frame, connection,
+transport, message, handshake, edge-extension, and C ABI layers. README is the
+user overview; CODEBASE is the detailed architecture and compatibility map.
+`build.zig.zon.nix`, `.json`, and `.txt` are generated zon2nix views for offline
+Nix builds.
 
 The default path is strict: no extension, RSV1 rejected until negotiated, and
 `allow_rsv1` is opt-in. zslay owns framing and wire state. Backpressure,
@@ -106,9 +107,13 @@ These rules apply to the implementation:
 ## Repository Structure
 
 Core paths are `build.zig`, `build.zig.zon`, `src/root.zig`, `src/*.zig`,
-`tests/`, `examples/`, `benches/`, and `.github/workflows/`, including
-`.github/workflows/bench.yml`. The opt-in `examples` and `benches` steps require
-a full checkout; the default `zig build` stays library-only. The benchmark
+`include/tachyon.h`, `tests/`, `examples/`, `benches/`, and
+`.github/workflows/`, including `.github/workflows/bench.yml`. The opt-in
+`examples` and `benches` steps require a full checkout; the default `zig build`
+stays library-only. The C ABI header installs with the default step, and
+`tests/c-api-test/smoke.c` is compiled by `check` and run by native `test` with
+`-std=c11 -Wall -Wextra -Werror`; the cross-target `check` compiles it without
+running it. The benchmark
 workflow is manual and weekly, not a PR gate.
 The full module and test layout is in
 [CODEBASE.md#target-source-layout](CODEBASE.md#target-source-layout); ownership

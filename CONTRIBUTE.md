@@ -130,20 +130,26 @@ a pull request unless the user explicitly asked.
 
 ## Release Process
 
-Releases use semantic versioning and an annotated `v*` tag. The tag,
-`build.zig.zon` `.version`, `flake.nix` version, and changelog section agree.
+Releases use semantic versioning and a verified GitHub release tag. The release
+API creates the tag from the target commit, and the tag, `build.zig.zon`
+`.version`, `flake.nix` version, generated zon2nix views, and changelog section
+must agree.
 
 1. Land the release changes on `main` and confirm a clean tree.
 2. Set the same semantic version in `build.zig.zon` and `flake.nix`.
 3. Move the current changelog entries into a dated release section. The release
    section is the first section; add a fresh `Unreleased` heading when the next
    change lands.
-4. Run the full checks.
-5. The maintainer creates and pushes the annotated tag.
-6. The maintainer creates the GitHub release manually from the changelog notes.
-   No artifacts are built or uploaded, and there is no publish workflow.
+4. Run the full checks, including the generated zon2nix views.
+5. Create the GitHub release through the release API with the intended `v*`
+   tag pointing at the verified commit; the API creates the tag. Do not push a
+   separate local tag.
+6. Confirm the release tag, `build.zig.zon`, `flake.nix`, generated views, and
+   changelog section agree. No artifacts are built or uploaded, and there is no
+   publish workflow.
 
-The published package is runtime-only: `.paths` ships the build files, generated views, `flake.nix`, `flake.lock`, `src/`, `LICENSE`, and `README.md`.
+The published package is runtime-only: `.paths` ships the build files, generated
+views, `flake.nix`, `flake.lock`, `src/`, `include/`, `LICENSE`, and `README.md`.
 
 ## Dependency Policy
 

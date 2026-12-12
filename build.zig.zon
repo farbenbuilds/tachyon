@@ -1,12 +1,12 @@
 .{
     .name = .tachyon,
-    .version = "0.1.0",
+    .version = "0.1.5",
     .fingerprint = 0x75ac4d200e89d061, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .zslay = .{
-            .url = "https://github.com/farbenbuilds/zslay/archive/refs/tags/v0.6.0.tar.gz",
-            .hash = "zslay-0.6.0-OB-IfP4mBAB_l82D5YPdIT-5yMMFbKz4JlCYXFyFLzL5",
+            .url = "https://github.com/farbenbuilds/zslay/archive/refs/tags/v0.6.1.tar.gz",
+            .hash = "zslay-0.6.1-OB-IfN19AQBUrppAs5wPdF6Mh8iCngZXb7jXxt622JDB",
         },
     },
     .paths = .{
@@ -16,6 +16,7 @@
         "build.zig.zon.nix",
         "build.zig.zon.txt",
         "src",
+        "include",
         "flake.nix",
         "flake.lock",
         "LICENSE",

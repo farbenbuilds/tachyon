@@ -37,7 +37,7 @@ const Buffers = struct {
     transport_write: [transport_buffer_len]u8 = undefined,
 };
 
-fn splitStorage(buffers: *Buffers) tachyon.SplitStorage {
+fn split_storage(buffers: *Buffers) tachyon.SplitStorage {
     return .{
         .read = .{
             .frame_buffer = &buffers.read_frame_buffer,
@@ -64,7 +64,7 @@ fn handle(io: std.Io, stream: std.Io.net.Stream, buffers: *Buffers) tachyon.WebS
         transport.reader(),
         transport.writer(),
         &buffers.head,
-        splitStorage(buffers),
+        split_storage(buffers),
         .{
             .role = .server,
             .options = .{ .max_message_size = max_message_size },
@@ -91,7 +91,7 @@ fn handle(io: std.Io, stream: std.Io.net.Stream, buffers: *Buffers) tachyon.WebS
 
 /// Disables Nagle's algorithm on POSIX sockets so request/response latency is
 /// not dominated by delayed ACKs during benchmarks.
-fn setNoDelay(stream: std.Io.net.Stream) void {
+fn set_no_delay(stream: std.Io.net.Stream) void {
     if (comptime @import("builtin").os.tag == .windows) return;
     std.posix.setsockopt(
         stream.socket.handle,
@@ -101,9 +101,9 @@ fn setNoDelay(stream: std.Io.net.Stream) void {
     ) catch {};
 }
 
-fn serveConnection(io: std.Io, gpa: std.mem.Allocator, stream: std.Io.net.Stream) void {
+fn serve_connection(io: std.Io, gpa: std.mem.Allocator, stream: std.Io.net.Stream) void {
     defer stream.close(io);
-    setNoDelay(stream);
+    set_no_delay(stream);
 
     const buffers = gpa.create(Buffers) catch return;
     defer gpa.destroy(buffers);
@@ -144,6 +144,6 @@ pub fn main(init: std.process.Init) !void {
             error.ConnectionAborted => continue,
             else => return err,
         };
-        group.async(io, serveConnection, .{ io, init.gpa, stream });
+        group.async(io, serve_connection, .{ io, init.gpa, stream });
     }
 }

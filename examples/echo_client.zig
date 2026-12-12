@@ -29,7 +29,7 @@ const Buffers = struct {
     tx_nodes: [tx_node_count]tachyon.zslay.FrameNode = undefined,
 };
 
-fn connectionStorage(buffers: *Buffers) tachyon.ConnectionStorage {
+fn connection_storage(buffers: *Buffers) tachyon.ConnectionStorage {
     return .{
         .frame_buffer = &buffers.frame_buffer,
         .tx_nodes = &buffers.tx_nodes,
@@ -68,7 +68,7 @@ pub fn main(init: std.process.Init) !void {
         &status,
     );
 
-    var ws = try tachyon.NativeWebSocket.init(&transport, connectionStorage(&buffers), .{
+    var ws = try tachyon.NativeWebSocket.init(&transport, connection_storage(&buffers), .{
         .role = .client,
         .options = .{ .max_message_size = max_message_size },
         .mask_keys = tachyon.MaskKeySource.from_seed(seed),

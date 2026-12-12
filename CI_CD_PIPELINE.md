@@ -181,14 +181,21 @@ The workflow does not use Nix and does not bundle competitor sources.
 This process is not a workflow. It runs on the maintainer's machine and GitHub
 account.
 
-1. Confirm the intended tag, `build.zig.zon` `.version`, `flake.nix` package
-   version, and the matching changelog section agree.
+1. Confirm the intended `v*` tag, `build.zig.zon` `.version`, `flake.nix`
+   package version, generated zon2nix views, and the matching changelog section
+   agree.
 2. Confirm the dated release section exists and no empty `Unreleased`
    placeholder remains.
 3. Run the full checks.
-4. The maintainer creates and pushes an annotated `v*` tag.
-5. The maintainer creates the GitHub release from the changelog notes.
+4. Create the GitHub release through the release API with the intended `v*` tag
+   pointing at the verified commit; the API creates the tag. Do not push a
+   separate local tag.
+5. Confirm the release tag, `build.zig.zon`, `flake.nix`, generated views, and
+   changelog section agree.
 6. No workflow run, artifacts, packages, checksums, or uploads are required.
+
+The runtime package installs `zig-out/lib` and `zig-out/include`; the published
+`.paths` list ships `include/` beside the Zig sources.
 
 ## Required Permissions and Secrets
 
@@ -205,8 +212,8 @@ are required.
 ## Versioning Rules
 
 - Use semantic versioning.
-- The tag, `build.zig.zon`, `flake.nix`, and the changelog section must agree
-  before a release.
+- The tag, `build.zig.zon`, `flake.nix`, generated zon2nix views, and the
+  changelog section must agree before a release.
 - Keep `ReleaseSafe` for local and package builds so bounds and overflow checks
   remain enabled.
 - No distributed artifacts are produced by the manual release process.

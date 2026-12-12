@@ -39,10 +39,10 @@ let
 
   # Every package, by the hash Zig knows it by, as Nix fetches it.
   packages = {
-    "zslay-0.6.0-OB-IfP4mBAB_l82D5YPdIT-5yMMFbKz4JlCYXFyFLzL5" = fetchzip {
+    "zslay-0.6.1-OB-IfN19AQBUrppAs5wPdF6Mh8iCngZXb7jXxt622JDB" = fetchzip {
       name = "zslay";
-      url = "https://github.com/farbenbuilds/zslay/archive/refs/tags/v0.6.0.tar.gz";
-      hash = "sha256-WfMPdWjscdPhC33CpQ9fiQSBy3Wj2jOIbGMErQk8zCQ=";
+      url = "https://github.com/farbenbuilds/zslay/archive/refs/tags/v0.6.1.tar.gz";
+      hash = "sha256-4sNFnz1rVkjHo0nYDxhSBdJOPtpoyzWZ/CbJHjIcK5U=";
     };
   };
 

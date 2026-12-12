@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project follows semantic versioning.
 
+## [0.1.5] - 2026-12-12
+
+### Added
+
+- C ABI revision 1: `include/tachyon.h` and `src/c_api.zig` expose an opaque
+  caller-owned connection handle over the Zig connection layer, C recv and send
+  callbacks, UTF-8 validation, handshake key encoding, accept-token derivation,
+  and client-key validation. The static library exports the `tachyon_*` symbols,
+  the header installs to `zig-out/include`, and a C11 smoke test compiles with
+  `-Wall -Wextra -Werror` on native and cross-target checks.
+- Deep-check layer: bounded fuzzing across six targets, ThreadSanitizer over the
+  loopback concurrency tests, Valgrind Memcheck over the Debug suite, kcov
+  coverage, the operator mutation runner in `scripts/mutate.py`, and the weekly
+  and manual `deep-check.yml` workflow. Two-task split, native echo, and
+  asynchronous upgrade coverage lives in `tests/concurrency-test/`.
+- `tests/c-api-test/` covers ABI revision, sizes and alignment, invalid init,
+  UTF-8, handshake vectors, in-memory server reads with automatic pong, client
+  masked writes, close handling, reentrancy, setters, and deinit invalidation.
+
+### Changed
+
+- Renamed every remaining camelCase Zig function to snake_case across the
+  deflate codec, handshake negotiation, tests, examples, and benchmarks.
+- Upgraded zslay to 0.6.1 and regenerated the zon2nix views.
+- Updated workflow actions to `farbenbuilds/autobahn-action` v1.0.2,
+  `actions/upload-artifact` v7.0.2, and `actions/setup-node` 7.2.0.
+- Release metadata now reports 0.1.5 in `build.zig.zon`, `flake.nix`, and the
+  generated views; the Nix package installs `zig-out/include` beside
+  `zig-out/lib`.
+
+### Fixed
+
+- Client permessage-deflate response validation now follows RFC 7692 sections
+  7.1.1.1, 7.1.1.2, 7.1.2.1, and 7.1.2.2: unsolicited
+  `server_no_context_takeover`, `client_no_context_takeover`, and
+  `server_max_window_bits` responses are accepted, while a response that drops a
+  requested server flag or server window, or adds an unoffered
+  `client_max_window_bits`, is rejected.
+- C ABI hardening: `tachyon_conn_init` rejects handle and buffer overlap and a
+  zero-length frame buffer, accept-token derivation validates the client key,
+  and the header documents queued-payload lifetime and reset preconditions.
+
+Thanks to @namanhishere for the deep-check contribution.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

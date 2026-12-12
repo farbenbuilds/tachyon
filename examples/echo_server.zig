@@ -37,7 +37,7 @@ const Buffers = struct {
 };
 
 /// Connection storage assembled from the caller-owned buffers.
-fn connectionStorage(buffers: *Buffers) tachyon.ConnectionStorage {
+fn connection_storage(buffers: *Buffers) tachyon.ConnectionStorage {
     return .{
         .frame_buffer = &buffers.frame_buffer,
         .tx_nodes = &buffers.tx_nodes,
@@ -58,7 +58,7 @@ fn handle(io: std.Io, stream: std.Io.net.Stream, buffers: *Buffers) tachyon.WebS
     const incoming = try tachyon.upgrade.incoming(transport.reader(), &buffers.head);
 
     // Validate and construct the connection before committing the 101 response.
-    var ws = try tachyon.NativeWebSocket.init(&transport, connectionStorage(buffers), .{
+    var ws = try tachyon.NativeWebSocket.init(&transport, connection_storage(buffers), .{
         .role = .server,
         .options = .{ .max_message_size = max_message_size },
     });
@@ -88,7 +88,7 @@ fn handle(io: std.Io, stream: std.Io.net.Stream, buffers: *Buffers) tachyon.WebS
 
 /// Disables Nagle's algorithm on POSIX sockets so request/response latency is
 /// not dominated by delayed ACKs during benchmarks.
-fn setNoDelay(stream: std.Io.net.Stream) void {
+fn set_no_delay(stream: std.Io.net.Stream) void {
     if (comptime @import("builtin").os.tag == .windows) return;
     std.posix.setsockopt(
         stream.socket.handle,
@@ -99,9 +99,9 @@ fn setNoDelay(stream: std.Io.net.Stream) void {
 }
 
 /// Owns the per-connection allocation and closes the socket after `handle`.
-fn serveConnection(io: std.Io, gpa: std.mem.Allocator, stream: std.Io.net.Stream) void {
+fn serve_connection(io: std.Io, gpa: std.mem.Allocator, stream: std.Io.net.Stream) void {
     defer stream.close(io);
-    setNoDelay(stream);
+    set_no_delay(stream);
 
     const buffers = gpa.create(Buffers) catch return;
     defer gpa.destroy(buffers);
@@ -142,6 +142,6 @@ pub fn main(init: std.process.Init) !void {
             error.ConnectionAborted => continue,
             else => return err,
         };
-        group.async(io, serveConnection, .{ io, init.gpa, stream });
+        group.async(io, serve_connection, .{ io, init.gpa, stream });
     }
 }

@@ -198,7 +198,7 @@ pub fn parse_extension_offers(value: []const u8) Error!ExtensionOffers {
         if (!std.ascii.eqlIgnoreCase(name, "permessage-deflate")) continue;
 
         if (result.count == max_permessage_deflate_offers) return error.InvalidHttpRequest;
-        result.offers[result.count] = try parsePerMessageDeflate(segment, .offer);
+        result.offers[result.count] = try parse_permessage_deflate(segment, .offer);
         result.count += 1;
     }
     return result;
@@ -223,7 +223,7 @@ pub fn parse_response_extensions(value: []const u8) Error!Extensions {
             return error.InvalidHttpRequest;
         }
         if (result != null) return error.InvalidHttpRequest;
-        result = try parsePerMessageDeflate(segment, .response);
+        result = try parse_permessage_deflate(segment, .response);
     }
     return .{ .permessage_deflate = result };
 }
@@ -235,7 +235,7 @@ pub fn parse_response_extensions(value: []const u8) Error!Extensions {
 /// not flushed.
 pub fn write_extensions(writer: *std.Io.Writer, extensions: Extensions) Error!void {
     const pmd = extensions.permessage_deflate orelse return;
-    try validatePerMessageDeflate(pmd);
+    try validate_permessage_deflate(pmd);
 
     writer.writeAll("Sec-WebSocket-Extensions: permessage-deflate") catch |err| return errors.from_writer(err);
     if (pmd.server_no_context_takeover) {
@@ -262,8 +262,8 @@ pub fn write_extensions(writer: *std.Io.Writer, extensions: Extensions) Error!vo
 /// lowering an unsolicited value. The no-context flags may be declined.
 pub fn select_permessage_deflate(offer: Extensions, limits: ExtensionLimits) Error!Extensions {
     const offered = offer.permessage_deflate orelse return .{};
-    try validatePerMessageDeflate(offered);
-    try validateExtensionLimits(limits);
+    try validate_permessage_deflate(offered);
+    try validate_extension_limits(limits);
 
     if (offered.effective_server_window_bits() > limits.server_max_window_bits) return .{};
     if (offered.effective_client_window_bits() > limits.client_max_window_bits) return .{};
@@ -291,7 +291,7 @@ pub fn select_permessage_deflate_offers(
 
 const ParseMode = enum { offer, response };
 
-fn parsePerMessageDeflate(segment: []const u8, mode: ParseMode) Error!PerMessageDeflate {
+fn parse_permessage_deflate(segment: []const u8, mode: ParseMode) Error!PerMessageDeflate {
     var params = std.mem.splitScalar(u8, segment, ';');
     const name = trim_ows(params.next() orelse return error.InvalidHttpRequest);
     if (!std.ascii.eqlIgnoreCase(name, "permessage-deflate")) return error.InvalidHttpRequest;
@@ -323,12 +323,12 @@ fn parsePerMessageDeflate(segment: []const u8, mode: ParseMode) Error!PerMessage
         } else if (std.ascii.eqlIgnoreCase(param_name, "server_max_window_bits")) {
             if (seen_server_window) return error.InvalidHttpRequest;
             seen_server_window = true;
-            pmd.server_max_window_bits = try parseWindowBits(param_value orelse return error.InvalidHttpRequest);
+            pmd.server_max_window_bits = try parse_window_bits(param_value orelse return error.InvalidHttpRequest);
         } else if (std.ascii.eqlIgnoreCase(param_name, "client_max_window_bits")) {
             if (seen_client_window) return error.InvalidHttpRequest;
             seen_client_window = true;
             if (param_value) |raw_value| {
-                pmd.client_max_window_bits = try parseWindowBits(raw_value);
+                pmd.client_max_window_bits = try parse_window_bits(raw_value);
             } else {
                 // A valueless offer permits the server to choose; 15 is the
                 // maximal concrete window and keeps presence distinct from 0.
@@ -342,7 +342,7 @@ fn parsePerMessageDeflate(segment: []const u8, mode: ParseMode) Error!PerMessage
     return pmd;
 }
 
-fn parseWindowBits(raw_value: []const u8) Error!u4 {
+fn parse_window_bits(raw_value: []const u8) Error!u4 {
     const value = trim_ows(raw_value);
     const unquoted = if (value.len >= 2 and value[0] == '"' and value[value.len - 1] == '"')
         value[1 .. value.len - 1]
@@ -355,44 +355,53 @@ fn parseWindowBits(raw_value: []const u8) Error!u4 {
     return bits;
 }
 
-fn validatePerMessageDeflate(pmd: PerMessageDeflate) Error!void {
+fn validate_permessage_deflate(pmd: PerMessageDeflate) Error!void {
     if (pmd.server_max_window_bits != 0 and
         (pmd.server_max_window_bits < 8 or pmd.server_max_window_bits > 15)) return error.InvalidHttpRequest;
     if (pmd.client_max_window_bits != 0 and
         (pmd.client_max_window_bits < 8 or pmd.client_max_window_bits > 15)) return error.InvalidHttpRequest;
 }
 
-fn validateExtensionLimits(limits: ExtensionLimits) Error!void {
+fn validate_extension_limits(limits: ExtensionLimits) Error!void {
     if (limits.server_max_window_bits < 8 or limits.server_max_window_bits > 15) return error.InvalidHttpRequest;
     if (limits.client_max_window_bits < 8 or limits.client_max_window_bits > 15) return error.InvalidHttpRequest;
 }
 
-fn extensionResponseAllowed(offer: Extensions, response: Extensions) bool {
+fn extension_response_allowed(offer: Extensions, response: Extensions) bool {
     const offered = offer.permessage_deflate orelse return response.permessage_deflate == null;
     const selected = response.permessage_deflate orelse return true;
 
-    if (selected.server_no_context_takeover and !offered.server_no_context_takeover) return false;
-    if (selected.client_no_context_takeover and !offered.client_no_context_takeover) return false;
+    // RFC 7692 7.1.1.1: the server may add server_no_context_takeover even
+    // when the offer omitted it, but a requested flag must be honored.
+    if (offered.server_no_context_takeover and !selected.server_no_context_takeover) return false;
 
-    if (selected.server_max_window_bits != 0) {
-        if (offered.server_max_window_bits == 0) return false;
+    // RFC 7692 7.1.2.1: the server may add server_max_window_bits, but a
+    // requested limit must be present and no larger than the offer.
+    if (offered.server_max_window_bits != 0) {
+        if (selected.server_max_window_bits == 0) return false;
         if (selected.server_max_window_bits > offered.server_max_window_bits) return false;
     }
+
+    // RFC 7692 7.1.2.2: the server must not add client_max_window_bits when
+    // the offer omitted it, and the response caps the offered value.
     if (selected.client_max_window_bits != 0) {
         if (offered.client_max_window_bits == 0) return false;
         if (selected.client_max_window_bits > offered.client_max_window_bits) return false;
     }
+
+    // RFC 7692 7.1.1.2: an unsolicited client_no_context_takeover is valid;
+    // the offer only hints that the client supports it.
     return true;
 }
 
-fn mergeExtensions(target: *Extensions, more: Extensions) Error!void {
+fn merge_extensions(target: *Extensions, more: Extensions) Error!void {
     if (more.permessage_deflate) |pmd| {
         if (target.permessage_deflate != null) return error.InvalidHttpRequest;
         target.permessage_deflate = pmd;
     }
 }
 
-fn appendExtensionOffers(target: *ExtensionOffers, more: ExtensionOffers) Error!void {
+fn append_extension_offers(target: *ExtensionOffers, more: ExtensionOffers) Error!void {
     if (target.count + more.count > max_permessage_deflate_offers) return error.InvalidHttpRequest;
     for (more.slice()) |offer| {
         target.offers[target.count] = offer;
@@ -565,16 +574,18 @@ pub fn verify(
 ///
 /// An empty `expected_extensions` rejects every response extension, preserving
 /// the strict no-extension default. A non-empty offer accepts no response
-/// extension (the server declined) or a permessage-deflate response that is a
-/// permitted subset: response no-context flags must be implied by the offer and
-/// response window bits must be present in the offer and no larger.
+/// extension (the server declined) or a permessage-deflate response that
+/// satisfies RFC 7692: a requested `server_no_context_takeover` must be
+/// honored, a requested `server_max_window_bits` must be present and no larger,
+/// `client_max_window_bits` must not appear unless offered, and an unsolicited
+/// `client_no_context_takeover` or `server_max_window_bits` is allowed.
 pub fn verify_with_extensions(
     head: []const u8,
     expected_accept: []const u8,
     expected_extensions: Extensions,
     status_out: *u16,
 ) Error!Response {
-    if (expected_extensions.permessage_deflate) |pmd| try validatePerMessageDeflate(pmd);
+    if (expected_extensions.permessage_deflate) |pmd| try validate_permessage_deflate(pmd);
     if (!valid_head_bytes(head)) return error.InvalidHttpRequest;
     if (!valid_response_status_line(head)) return error.InvalidHttpRequest;
 
@@ -593,7 +604,7 @@ pub fn verify_with_extensions(
         if (fields.extension_count != 0) return error.InvalidHttpRequest;
     } else {
         if (fields.extension_count != 0 and
-            !extensionResponseAllowed(expected_extensions, fields.extensions)) return error.InvalidHttpRequest;
+            !extension_response_allowed(expected_extensions, fields.extensions)) return error.InvalidHttpRequest;
     }
     if (fields.protocol_count != 0) return error.InvalidHttpRequest;
     if (fields.connection_close) return error.InvalidConnectionHeader;
@@ -642,7 +653,7 @@ pub fn write_request(writer: *std.Io.Writer, options: ClientOptions) Error!void 
     if (!valid_target(options.target)) return error.InvalidHttpRequest;
     if (!valid_client_key(key)) return error.InvalidHttpRequest;
     if (!valid_optional_header(options.origin)) return error.InvalidHttpRequest;
-    if (options.extensions.permessage_deflate) |pmd| try validatePerMessageDeflate(pmd);
+    if (options.extensions.permessage_deflate) |pmd| try validate_permessage_deflate(pmd);
 
     writer.print("GET {s} HTTP/1.1\r\n", .{options.target}) catch |err| return errors.from_writer(err);
     writer.print("Host: {s}\r\n", .{options.host}) catch |err| return errors.from_writer(err);
@@ -680,7 +691,7 @@ pub fn write_response_with_extensions(
     extensions: Extensions,
 ) Error!void {
     if (!valid_client_key(client_key)) return error.InvalidHttpRequest;
-    if (extensions.permessage_deflate) |pmd| try validatePerMessageDeflate(pmd);
+    if (extensions.permessage_deflate) |pmd| try validate_permessage_deflate(pmd);
 
     var accept_buffer: AcceptTokenBuffer = undefined;
     const accept = compute_accept_token(client_key, &accept_buffer);
@@ -836,7 +847,7 @@ fn scan_request_headers(head: []const u8) ?RequestFields {
                 headers.failed = true;
                 break;
             };
-            appendExtensionOffers(&fields.offers, parsed) catch {
+            append_extension_offers(&fields.offers, parsed) catch {
                 headers.failed = true;
                 break;
             };
@@ -871,7 +882,7 @@ fn scan_response_headers(head: []const u8) ?ResponseFields {
                 headers.failed = true;
                 break;
             };
-            mergeExtensions(&fields.extensions, parsed) catch {
+            merge_extensions(&fields.extensions, parsed) catch {
                 headers.failed = true;
                 break;
             };

@@ -424,13 +424,16 @@ policy, and the transmit queue still belong to zslay.
 | `src/stream.zig` | Implemented: chunked `MessageReader`/`MessageWriter` for large messages without whole-message buffering, borrowed chunks, `Chunk.rsv1` and compressed-message UTF-8 deferral, control interleaving, pure `ReaderState`/`WriterState`, `write_with_options`, and watermark-aware enqueue with `flush` retry. |
 | `src/split.zig` | Implemented: `WebSocketRead`, `WebSocketWrite`, and `Split` over independent `connection.WebSocket`/`zslay.Conn` values, caller-owned `ReadStorage`/`WriteStorage`, sink-forwarded RSV1-free obligations, and `FragmentCollectorRead`. |
 | `src/native_stream.zig` | Implemented: `std.Io.net.Stream` transport binding plus native `WebSocket` and `Split` wrappers over the connection layers. |
+| `src/c_api.zig` | Implemented C ABI revision 1: caller-owned opaque handle, embedded `std.Io.Reader`/`Writer` callback adapters, reentrancy guard, error mapping, connection entry points, setters, UTF-8 validation, and handshake helpers. |
+| `include/tachyon.h` | C11 header for the C ABI: result, role, and opcode enums, callback typedefs, `tachyon_frame`, `tachyon_conn_config`, handle and node size accessors, connection functions, UTF-8 validation, and handshake helpers. |
 | `src/deflate.zig` | Implemented codec: zero-allocation RFC 7692 permessage-deflate message payload transform over caller-owned storage, with `Deflater` sender windows 8 through 15 (stored fallback for 8 through 14), `Inflater`, `sync_tail`, `max_compressed_len`, and context takeover; no automatic RSV1, frame, fragmentation, or handshake state. |
 | `src/pubsub.zig` | Implemented: bounded zero-allocation `Hub` over caller-owned topic rows, subscription rows, a fixed-stride name arena, and an open-addressed topic index with tombstones; intrusive subscriber lists, idempotent subscribe, reusable topic ids, O(k) fanout with expected O(1) lookup, `PublishResult` skip accounting, borrowed payloads, and a `PublishInProgress` reentrancy guard; fanout is always strict RSV1-free. |
 | `src/handshake.zig` | Implemented: RFC 6455 client handshake and shared server upgrade primitives over `std.Io.Reader`/`Writer`, key generation, accept-token re-exports from `src/upgrade.zig`, bounded head parsing, request validation, response construction, and zero-allocation permessage-deflate offer/selection/verification. |
 | `src/upgrade.zig` | Implemented: RFC 6455 server upgrade call order over the validated `handshake` request and response primitives, including the accept GUID and accept-token derivation, `incoming` validation without writing, split construction from caller storage before the 101 write and flush, the forced server role, `upgrade_with_extensions`, and `upgrade_async` over `std.Io.Future`. |
 | `tests/main.zig` | Aggregates every category test file for the Debug and ReleaseSafe test steps. |
 | `tests/support.zig` | Shared fixtures and test-only protocol readers and writers. |
-| `tests/<category>-test/` | Unit coverage grouped by area: module, error, backpressure, frame, UTF-8, stream, pub/sub, fragment, connection, split, native stream, deflate, handshake, upgrade, fuzz targets, and two-task concurrency. |
+| `tests/<category>-test/` | Unit coverage grouped by area: module, error, backpressure, frame, UTF-8, stream, pub/sub, fragment, connection, split, native stream, C API, deflate, handshake, upgrade, fuzz targets, and two-task concurrency. |
+| `tests/c-api-test/` | C ABI unit coverage plus `smoke.c`, a C11 compile-and-run smoke that includes `include/tachyon.h` and initializes a handle with dummy callbacks. |
 | `tests/autobahn-test/server.zig` | Repository-only Autobahn echo fixture executable, built by the `autobahn-server` step and run by `.github/workflows/autobahn.yml`; not imported by `tests/main.zig`. |
 | `tests/<integration>-test/` | Autobahn fixture and workflow implemented under `tests/autobahn-test/`; small two-task loopback exchanges live in `tests/concurrency-test/`, and a full loopback echo suite remains future work. |
 | `examples/` | Opt-in echo servers and client; raw-frame echo behavior and full-checkout requirement documented in `examples/README.md`. |
@@ -477,6 +480,50 @@ fixture now negotiates it and enables compression cases 12-13. The current agent
 definitions own only current files. Extend the owner map in
 `AGENT_DIRECTORY.md` and the matching agent definitions before adding a new
 module.
+
+## C ABI Boundary
+
+`include/tachyon.h` and `src/c_api.zig` expose C ABI revision 1 without changing
+the Zig layers. `tachyon_conn_init` places a private handle in caller-owned
+memory: the magic value, the `connection.WebSocket`, the embedded
+`std.Io.Reader` and `std.Io.Writer`, the callback pointers, and a per-handle
+callback guard. The handle is never copied because the connection stores
+pointers to the embedded reader and writer; either vtable recovers the container
+with `@fieldParentPtr`.
+
+The caller supplies every buffer in `tachyon_conn_config`. The reader adapter
+calls the C recv callback into the destination writer's writable slice and
+reports end of stream only for a zero-length recv. The writer adapter drains the
+writer buffer first, shifts on a short send, then sends data slices in order
+with splat repetition. A zero or negative send is `error.WriteFailed`, so the
+std default flush cannot spin. `tachyon_conn_init` rejects a non-empty handle
+region that overlaps any config buffer and rejects an empty frame buffer; the
+connection layer validates pairwise storage and I/O-buffer disjointness, so an
+overlapping config fails before any frame is read.
+
+An outbound payload stays borrowed by the queued frame until
+`tachyon_conn_tx_pending` reports zero for it or `tachyon_conn_flush` succeeds.
+An inbound frame payload borrows the connection frame buffer until the next
+read. Automatic reply buffers are copied by the connection, so a reply does not
+extend a caller payload's lifetime.
+
+Result codes preserve the connection error taxonomy: `ConnectionClosed` maps to
+`TACHYON_ERR_CLOSED`, `WouldBlock` to `TACHYON_ERR_WOULD_BLOCK`, `QueueFull` to
+`TACHYON_ERR_QUEUE_FULL`, `BufferTooShort` to `TACHYON_ERR_BUFFER_TOO_SHORT`,
+`InvalidUTF8` to `TACHYON_ERR_INVALID_UTF8`, I/O and send failures to
+`TACHYON_ERR_CALLBACK`, handshake failures to `TACHYON_ERR_HANDSHAKE`, and the
+remaining protocol failures to `TACHYON_ERR_PROTOCOL`. Invalid construction
+arguments and init-time storage failures return
+`TACHYON_ERR_INVALID_ARGUMENT`.
+
+One handle is not thread-safe and callbacks run on the calling thread. A
+callback must not call any entry point on the same handle; the per-handle guard
+returns `TACHYON_ERR_REENTRANT`. The ABI revision only grows with a compatible
+extension or a documented layout change: adding a field to
+`tachyon_conn_config` or `tachyon_frame`, changing a result value, or changing
+handle layout requires a new `TACHYON_ABI_VERSION`. The header, static library,
+and `src/c_api.zig` revision move together, and `tachyon_abi_version` reports
+the compiled revision.
 
 ## fastwebsockets to tachyon Mapping
 

@@ -80,7 +80,7 @@
 
         packages.default = pkgs.stdenv.mkDerivation {
           pname = "tachyon";
-          version = "0.1.0";
+          version = "0.1.5";
           src = ./.;
           nativeBuildInputs = [zig];
           buildPhase = ''
@@ -90,6 +90,7 @@
           installPhase = ''
             mkdir -p $out
             cp -r zig-out/lib $out/lib
+            cp -r zig-out/include $out/include
             test -n "$(ls -A $out/lib)"
           '';
         };
