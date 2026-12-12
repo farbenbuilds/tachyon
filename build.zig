@@ -93,6 +93,30 @@ pub fn build(b: *std.Build) void {
     c_api_smoke.root_module.linkLibrary(lib);
 
     const c_api_smoke_step = b.step("c-api-smoke", "Build and run the C API smoke test");
+    const consumer = b.addLibrary(.{
+        .name = "tachyon-consumer",
+        .linkage = .static,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/module-test/anchor.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "tachyon", .module = mod }},
+        }),
+    });
+    const mixed = b.addExecutable(.{
+        .name = "tachyon-mixed",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/module-test/mixed.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "tachyon", .module = mod }},
+        }),
+    });
+    mixed.root_module.linkLibrary(consumer);
+    mixed.root_module.linkLibrary(lib);
+    const run_mixed = b.addRunArtifact(mixed);
+    const mixed_step = b.step("test-mixed", "Link two Zig consumers with the C archive");
+    mixed_step.dependOn(if (target.query.isNative()) &run_mixed.step else &mixed.step);
 
     const autobahn_server = b.addExecutable(.{
         .name = "tachyon-autobahn",
@@ -136,6 +160,7 @@ pub fn build(b: *std.Build) void {
     if (target.query.isNative()) {
         const run_c_api_smoke = b.addRunArtifact(c_api_smoke);
         test_step.dependOn(&run_c_api_smoke.step);
+        test_step.dependOn(&run_mixed.step);
         c_api_smoke_step.dependOn(&run_c_api_smoke.step);
     } else {
         c_api_smoke_step.dependOn(&c_api_smoke.step);
