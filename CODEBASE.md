@@ -496,9 +496,16 @@ calls the C recv callback into the destination writer's writable slice and
 reports end of stream only for a zero-length recv. The writer adapter drains the
 writer buffer first, shifts on a short send, then sends data slices in order
 with splat repetition. A zero or negative send is `error.WriteFailed`, so the
-std default flush cannot spin. The connection layer validates storage and
-I/O-buffer disjointness, so an overlapping config fails before any frame is
-read.
+std default flush cannot spin. `tachyon_conn_init` rejects a non-empty handle
+region that overlaps any config buffer and rejects an empty frame buffer; the
+connection layer validates pairwise storage and I/O-buffer disjointness, so an
+overlapping config fails before any frame is read.
+
+An outbound payload stays borrowed by the queued frame until
+`tachyon_conn_tx_pending` reports zero for it or `tachyon_conn_flush` succeeds.
+An inbound frame payload borrows the connection frame buffer until the next
+read. Automatic reply buffers are copied by the connection, so a reply does not
+extend a caller payload's lifetime.
 
 Result codes preserve the connection error taxonomy: `ConnectionClosed` maps to
 `TACHYON_ERR_CLOSED`, `WouldBlock` to `TACHYON_ERR_WOULD_BLOCK`, `QueueFull` to

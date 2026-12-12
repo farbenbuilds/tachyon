@@ -156,6 +156,14 @@ fn u8_slice(ptr: ?[*]u8, len: usize) ?[]u8 {
     return raw[0..len];
 }
 
+/// Half-open range overlap with overflow treated as an overlap.
+fn ranges_overlap(a_start: usize, a_len: usize, b_start: usize, b_len: usize) bool {
+    if (a_len == 0 or b_len == 0) return false;
+    const a_end = std.math.add(usize, a_start, a_len) catch return true;
+    const b_end = std.math.add(usize, b_start, b_len) catch return true;
+    return a_start < b_end and b_start < a_end;
+}
+
 fn call_recv(conn: *Conn, dest: []u8) isize {
     conn.callback_state = .recv;
     defer conn.callback_state = .none;
@@ -317,6 +325,7 @@ pub export fn tachyon_conn_init(
     if (mem_len < @sizeOf(Conn)) return fail(result_out, ResultInvalidArgument);
     const raw_mem = mem orelse return fail(result_out, ResultInvalidArgument);
     if (@intFromPtr(raw_mem) % @alignOf(Conn) != 0) return fail(result_out, ResultInvalidArgument);
+    const conn: *Conn = @ptrCast(@alignCast(raw_mem));
 
     const config = config_ptr orelse return fail(result_out, ResultInvalidArgument);
     const recv = recv_fn orelse return fail(result_out, ResultInvalidArgument);
@@ -327,6 +336,7 @@ pub export fn tachyon_conn_init(
 
     const frame_buffer = u8_slice(config.frame_buffer, config.frame_len) orelse
         return fail(result_out, ResultInvalidArgument);
+    if (frame_buffer.len == 0) return fail(result_out, ResultInvalidArgument);
     const write_buffer = u8_slice(config.write_buffer, config.write_len) orelse
         return fail(result_out, ResultInvalidArgument);
     const close_buffer = u8_slice(config.close_buffer, config.close_len) orelse
@@ -347,6 +357,24 @@ pub export fn tachyon_conn_init(
         const nodes: [*]zslay.FrameNode = @ptrCast(@alignCast(tx_mem));
         break :blk nodes[0..config.tx_count];
     };
+
+    const conn_start = @intFromPtr(conn);
+    const conn_len = @sizeOf(Conn);
+    const tx_bytes: []const u8 = std.mem.sliceAsBytes(tx_nodes);
+    const regions = [_][]const u8{
+        frame_buffer,
+        tx_bytes,
+        write_buffer,
+        close_buffer,
+        mask_scratch,
+        io_read,
+        io_write,
+    };
+    for (regions) |region| {
+        if (ranges_overlap(conn_start, conn_len, @intFromPtr(region.ptr), region.len)) {
+            return fail(result_out, ResultInvalidArgument);
+        }
+    }
 
     const mask_keys: ?connection.MaskKeySource = if (role == .client) blk: {
         const seed_ptr = config.mask_seed orelse return fail(result_out, ResultInvalidArgument);
@@ -373,7 +401,6 @@ pub export fn tachyon_conn_init(
         .mask_scratch = mask_scratch,
     };
 
-    const conn: *Conn = @ptrCast(@alignCast(raw_mem));
     conn.* = .{
         .magic = ConnMagic,
         .abi_version = AbiVersion,
@@ -584,10 +611,10 @@ pub export fn tachyon_handshake_accept_token(
     out: ?[*]u8,
 ) c_int {
     const out_ptr = out orelse return ResultInvalidArgument;
-    const key_slice: []const u8 = if (key_len == 0) empty_slice(u8) else blk: {
-        const key_ptr = key orelse return ResultInvalidArgument;
-        break :blk key_ptr[0..key_len];
-    };
+    if (key_len == 0) return ResultInvalidArgument;
+    const key_ptr = key orelse return ResultInvalidArgument;
+    const key_slice = key_ptr[0..key_len];
+    if (!handshake.valid_client_key(key_slice)) return ResultProtocol;
 
     var buffer: upgrade.AcceptTokenBuffer = undefined;
     const token = upgrade.compute_accept_token(key_slice, &buffer);
@@ -596,10 +623,8 @@ pub export fn tachyon_handshake_accept_token(
 }
 
 pub export fn tachyon_handshake_valid_client_key(key: ?[*]const u8, key_len: usize) c_int {
-    const key_slice: []const u8 = if (key_len == 0) empty_slice(u8) else blk: {
-        const key_ptr = key orelse return ResultInvalidArgument;
-        break :blk key_ptr[0..key_len];
-    };
+    if (key_len == 0) return ResultInvalidArgument;
+    const key_ptr = key orelse return ResultInvalidArgument;
 
-    return if (handshake.valid_client_key(key_slice)) ResultOk else ResultProtocol;
+    return if (handshake.valid_client_key(key_ptr[0..key_len])) ResultOk else ResultProtocol;
 }

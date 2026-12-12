@@ -28,6 +28,12 @@ extern "C" {
  * compatible extension or a documented layout change. */
 #define TACHYON_ABI_VERSION 1
 
+/* Fixed protocol lengths shared by the structs, prototypes, and docs. */
+#define TACHYON_MASK_SEED_LEN 32
+#define TACHYON_CLIENT_KEY_LEN 16
+#define TACHYON_CLIENT_KEY_BASE64_LEN 24
+#define TACHYON_ACCEPT_TOKEN_LEN 28
+
 enum tachyon_result {
     TACHYON_OK = 0,
     TACHYON_PROGRESS = 1,
@@ -98,15 +104,16 @@ typedef struct tachyon_frame {
 
 /*
  * Construction-time configuration. Every pointer is caller-owned and must
- * outlive the handle. Buffers must be pairwise disjoint; tachyon_conn_init and
- * the connection layer reject overlaps. frame_buffer holds the largest
- * accepted inbound payload. tx_nodes is a bounded transmit ring of
- * tachyon_tx_node_get_size() bytes per node. write_buffer is the composition
- * buffer and must exceed the 15-byte maximum frame header. close_buffer holds
- * synthesized close replies and needs at least 2 bytes. mask_scratch is
- * optional. io_read_buffer and io_write_buffer back the C callback adapters;
- * io_read_buffer must be non-empty. mask_seed points at 32 random bytes and is
- * required for a client; it is ignored for a server.
+ * outlive the handle. Buffers must be pairwise disjoint and must not overlap
+ * mem[0..tachyon_conn_get_size()]; tachyon_conn_init rejects both. frame_buffer
+ * must be non-empty and hold the largest accepted inbound payload. tx_nodes is
+ * a bounded transmit ring of tachyon_tx_node_get_size() bytes per node.
+ * write_buffer is the composition buffer and must exceed the 15-byte maximum
+ * frame header. close_buffer holds synthesized close replies and needs at
+ * least 2 bytes. mask_scratch is optional. io_read_buffer and io_write_buffer
+ * back the C callback adapters; io_read_buffer must be non-empty. mask_seed
+ * points at TACHYON_MASK_SEED_LEN random bytes and is required for a client; it
+ * is ignored for a server.
  */
 typedef struct tachyon_conn_config {
     uint8_t role;
@@ -145,11 +152,12 @@ const char *tachyon_version_string(void);
 /*
  * Initializes a handle in caller-owned memory. mem_len must be at least
  * tachyon_conn_get_size() and mem must meet tachyon_conn_get_align(). recv_fn,
- * send_fn, and config are mandatory. On success the handle is returned and
+ * send_fn, and config are mandatory. No config buffer may overlap
+ * mem[0..tachyon_conn_get_size()]. On success the handle is returned and
  * *result_out is TACHYON_OK. On failure NULL is returned and *result_out holds
- * TACHYON_ERR_INVALID_ARGUMENT, TACHYON_ERR_REENTRANT, or a mapped error.
- * result_out may be NULL. Reinitializing the same memory discards the previous
- * handle.
+ * TACHYON_ERR_INVALID_ARGUMENT or a mapped error. result_out may be NULL. Call
+ * tachyon_conn_deinit before reinitializing the same memory; reinitializing a
+ * live handle is forbidden.
  */
 void *tachyon_conn_init(
     void *mem,
@@ -172,19 +180,30 @@ int tachyon_conn_read_frame(void *conn, tachyon_frame *out);
 
 /*
  * Validates and queues one outbound frame, then drains it into the writer
- * buffer. The payload must stay valid until the call returns. Call
- * tachyon_conn_flush for a buffered writer. Clients apply a mask
- * automatically when auto_apply_mask is enabled.
+ * buffer. The payload remains borrowed by the queued frame: it must stay valid
+ * and immutable until tachyon_conn_tx_pending reports zero for that frame, or
+ * until tachyon_conn_flush succeeds. Automatic reply buffers are copied by the
+ * connection and do not extend the caller payload lifetime. Call
+ * tachyon_conn_flush for a buffered writer. Clients apply a mask automatically
+ * when auto_apply_mask is enabled.
  */
 int tachyon_conn_write_frame(void *conn, uint8_t fin, uint8_t opcode, const uint8_t *payload, size_t payload_len);
 
 /* Drains queued frames and flushes the writer adapter. */
 int tachyon_conn_flush(void *conn);
 
-/* Clears the read latch and inbound partial state. */
+/*
+ * Clears the read latch and inbound partial state. Safe only when
+ * tachyon_conn_is_at_wire_boundary reports 1 or when the transport is being
+ * discarded; a mid-frame read failure leaves the reader advanced.
+ */
 int tachyon_conn_reset(void *conn);
 
-/* Clears the transmit queue, the write latch, and the closed flag. */
+/*
+ * Clears the transmit queue, the write latch, and the closed flag. Safe only
+ * when the transport is being discarded, because partial bytes cannot be
+ * resumed and queued payloads are abandoned.
+ */
 int tachyon_conn_reset_tx(void *conn);
 
 /* Returns 1 when closed, 0 when open, or a negative result. */
@@ -206,14 +225,27 @@ int tachyon_conn_set_max_message_size(void *conn, size_t max_message_size);
 /* Returns TACHYON_OK for valid UTF-8 and TACHYON_ERR_INVALID_UTF8 otherwise. */
 int tachyon_utf8_validate(const uint8_t *data, size_t len);
 
-/* Encodes 16 raw key bytes as the 24-byte Sec-WebSocket-Key value. */
-int tachyon_handshake_encode_key(const uint8_t key[16], char out[24]);
+/* Encodes TACHYON_CLIENT_KEY_LEN raw key bytes as the
+ * TACHYON_CLIENT_KEY_BASE64_LEN Sec-WebSocket-Key value. */
+int tachyon_handshake_encode_key(
+    const uint8_t key[TACHYON_CLIENT_KEY_LEN],
+    char out[TACHYON_CLIENT_KEY_BASE64_LEN]
+);
 
-/* Derives the 28-byte Sec-WebSocket-Accept token from a client key. */
-int tachyon_handshake_accept_token(const char *key, size_t key_len, char out[28]);
+/*
+ * Validates the client key and derives the TACHYON_ACCEPT_TOKEN_LEN
+ * Sec-WebSocket-Accept token. An invalid key returns TACHYON_ERR_PROTOCOL; a
+ * NULL key or a zero key_len returns TACHYON_ERR_INVALID_ARGUMENT.
+ */
+int tachyon_handshake_accept_token(
+    const char *key,
+    size_t key_len,
+    char out[TACHYON_ACCEPT_TOKEN_LEN]
+);
 
-/* Returns TACHYON_OK for a canonical 24-byte client key, TACHYON_ERR_PROTOCOL
- * otherwise. A NULL key with a nonzero length is an invalid argument. */
+/* Returns TACHYON_OK for a canonical TACHYON_CLIENT_KEY_BASE64_LEN client key,
+ * TACHYON_ERR_PROTOCOL otherwise. A NULL key or zero length is an invalid
+ * argument. */
 int tachyon_handshake_valid_client_key(const char *key, size_t key_len);
 
 #ifdef __cplusplus

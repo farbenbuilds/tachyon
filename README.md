@@ -121,8 +121,10 @@ back into the handle. One handle is not thread-safe, callbacks run on the
 calling thread, and `tachyon_conn_deinit` only invalidates the handle.
 
 `tachyon_conn_read_frame` borrows the payload from the connection frame buffer
-until the next read. `tachyon_conn_write_frame` keeps the payload borrowed only
-for the call; call `tachyon_conn_flush` for a buffered writer.
+until the next read. `tachyon_conn_write_frame` keeps the payload borrowed by
+the queued frame until `tachyon_conn_tx_pending` reports zero for it or
+`tachyon_conn_flush` succeeds; automatic reply buffers are copied by the
+connection.
 
 ## Layers
 

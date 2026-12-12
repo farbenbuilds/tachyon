@@ -168,6 +168,21 @@ test "C API: rejects invalid init arguments" {
     no_read_buffer.io_read_len = 0;
     try expect_init_failure(&buffers.conn, buffers.conn.len, Harness.recv, Harness.send, &no_read_buffer, &result);
 
+    var empty_frame = config;
+    empty_frame.frame_buffer = null;
+    empty_frame.frame_len = 0;
+    try expect_init_failure(&buffers.conn, buffers.conn.len, Harness.recv, Harness.send, &empty_frame, &result);
+
+    var handle_write_overlap = config;
+    handle_write_overlap.write_buffer = &buffers.conn;
+    handle_write_overlap.write_len = 64;
+    try expect_init_failure(&buffers.conn, buffers.conn.len, Harness.recv, Harness.send, &handle_write_overlap, &result);
+
+    var handle_read_overlap = config;
+    handle_read_overlap.io_read_buffer = &buffers.conn;
+    handle_read_overlap.io_read_len = 64;
+    try expect_init_failure(&buffers.conn, buffers.conn.len, Harness.recv, Harness.send, &handle_read_overlap, &result);
+
     var overlapping = config;
     overlapping.write_buffer = &buffers.frame;
     try expect_init_failure(&buffers.conn, buffers.conn.len, Harness.recv, Harness.send, &overlapping, &result);
@@ -201,6 +216,20 @@ test "C API: encodes handshake key and accept token" {
     );
     try std.testing.expectEqualStrings("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", &token);
 
+    var rejected_token: [28]u8 = undefined;
+    try std.testing.expectEqual(
+        c_api.ResultProtocol,
+        c_api.tachyon_handshake_accept_token("short", 5, &rejected_token),
+    );
+    try std.testing.expectEqual(
+        c_api.ResultInvalidArgument,
+        c_api.tachyon_handshake_accept_token(null, 0, &rejected_token),
+    );
+    try std.testing.expectEqual(
+        c_api.ResultInvalidArgument,
+        c_api.tachyon_handshake_accept_token(sample_key.ptr, sample_key.len, null),
+    );
+
     try std.testing.expectEqual(
         c_api.ResultOk,
         c_api.tachyon_handshake_valid_client_key(sample_key.ptr, sample_key.len),
@@ -208,6 +237,10 @@ test "C API: encodes handshake key and accept token" {
     try std.testing.expectEqual(
         c_api.ResultProtocol,
         c_api.tachyon_handshake_valid_client_key("short", 5),
+    );
+    try std.testing.expectEqual(
+        c_api.ResultInvalidArgument,
+        c_api.tachyon_handshake_valid_client_key(null, 0),
     );
 }
 
@@ -300,6 +333,27 @@ test "C API: close is echoed and becomes terminal" {
         c_api.ResultClosed,
         c_api.tachyon_conn_write_frame(handle, 1, 0x1, payload.ptr, payload.len),
     );
+}
+
+test "C API: disabling auto-close delivers a close without an echo" {
+    var buffers: Buffers = .{};
+    var harness: Harness = .{};
+
+    var close_wire: [64]u8 = undefined;
+    const close_payload = [_]u8{ 0x03, 0xe8 };
+    const encoded = encode_masked(true, .close, &close_payload, .{ 1, 2, 3, 4 }, &close_wire);
+    harness.input = encoded;
+
+    var config = buffers.config(1, null);
+    config.auto_close = 0;
+    const handle = try init_handle(&buffers, &harness, &config);
+    defer _ = c_api.tachyon_conn_deinit(handle);
+
+    var out: c_api.Frame = undefined;
+    try std.testing.expectEqual(c_api.ResultOk, c_api.tachyon_conn_read_frame(handle, &out));
+    try std.testing.expectEqual(@as(u8, 0x8), out.opcode);
+    try std.testing.expectEqual(@as(c_int, 0), c_api.tachyon_conn_is_closed(handle));
+    try std.testing.expectEqual(@as(usize, 0), harness.bytes().len);
 }
 
 test "C API: callback reentrancy is rejected" {
