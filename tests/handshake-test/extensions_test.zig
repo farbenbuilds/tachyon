@@ -196,11 +196,41 @@ test "Handshake: client accepts declined and subset extension responses" {
     const no_flags_offer = handshake.Extensions{ .permessage_deflate = .{
         .server_max_window_bits = 10,
     } };
+    // RFC 7692 7.1.1.2: client_no_context_takeover may be included even when
+    // the offer omitted it; the requested server window still must be echoed.
+    const unsolicited_client_flag = try client_negotiated(no_flags_offer, .{ .permessage_deflate = .{
+        .server_max_window_bits = 10,
+        .client_no_context_takeover = true,
+    } });
+    try std.testing.expect(unsolicited_client_flag.permessage_deflate.?.client_no_context_takeover);
+
+    // RFC 7692 7.1.1.1 and 7.1.2.1: unsolicited no-context and server window
+    // parameters are allowed on a bare offer.
+    const bare_offer = handshake.Extensions{ .permessage_deflate = .{} };
+    const unsolicited = try client_negotiated(bare_offer, .{ .permessage_deflate = .{
+        .server_no_context_takeover = true,
+        .client_no_context_takeover = true,
+        .server_max_window_bits = 9,
+    } });
+    try std.testing.expect(unsolicited.permessage_deflate.?.server_no_context_takeover);
+    try std.testing.expect(unsolicited.permessage_deflate.?.client_no_context_takeover);
+    try std.testing.expectEqual(@as(u4, 9), unsolicited.permessage_deflate.?.server_max_window_bits);
+
+    // RFC 7692 7.1.1.1 and 7.1.2.1: a requested server flag or window cannot
+    // be silently dropped by the response.
     try std.testing.expectError(
         error.InvalidHttpRequest,
-        client_negotiated(no_flags_offer, .{ .permessage_deflate = .{
-            .client_no_context_takeover = true,
-        } }),
+        client_negotiated(
+            .{ .permessage_deflate = .{ .server_no_context_takeover = true } },
+            .{ .permessage_deflate = .{} },
+        ),
+    );
+    try std.testing.expectError(
+        error.InvalidHttpRequest,
+        client_negotiated(
+            .{ .permessage_deflate = .{ .server_max_window_bits = 10 } },
+            .{ .permessage_deflate = .{} },
+        ),
     );
 }
 
@@ -347,7 +377,7 @@ test "Handshake: extension limits validate at eight and fifteen" {
     }));
 }
 
-test "Handshake: accepts equal response windows and rejects unoffered parameters" {
+test "Handshake: accepts equal response windows and unoffered server parameters" {
     const offer_both = handshake.Extensions{ .permessage_deflate = .{
         .server_max_window_bits = 10,
         .client_max_window_bits = 10,
@@ -363,20 +393,21 @@ test "Handshake: accepts equal response windows and rejects unoffered parameters
     try std.testing.expect(equal.permessage_deflate.?.server_no_context_takeover);
 
     const bare = handshake.Extensions{ .permessage_deflate = .{} };
-    try std.testing.expectError(
-        error.InvalidHttpRequest,
-        client_negotiated(bare, .{ .permessage_deflate = .{ .server_no_context_takeover = true } }),
-    );
-    try std.testing.expectError(
-        error.InvalidHttpRequest,
-        client_negotiated(bare, .{ .permessage_deflate = .{ .client_no_context_takeover = true } }),
-    );
+    const no_context = try client_negotiated(bare, .{ .permessage_deflate = .{
+        .server_no_context_takeover = true,
+        .client_no_context_takeover = true,
+    } });
+    try std.testing.expect(no_context.permessage_deflate.?.server_no_context_takeover);
+    try std.testing.expect(no_context.permessage_deflate.?.client_no_context_takeover);
 
+    // RFC 7692 7.1.2.1: the server may add a window even when not offered.
     const only_client = handshake.Extensions{ .permessage_deflate = .{ .client_max_window_bits = 10 } };
-    try std.testing.expectError(
-        error.InvalidHttpRequest,
-        client_negotiated(only_client, .{ .permessage_deflate = .{ .server_max_window_bits = 9 } }),
-    );
+    const unsolicited_server_window = try client_negotiated(only_client, .{ .permessage_deflate = .{
+        .server_max_window_bits = 9,
+    } });
+    try std.testing.expectEqual(@as(u4, 9), unsolicited_server_window.permessage_deflate.?.server_max_window_bits);
+
+    // RFC 7692 7.1.2.2: client_max_window_bits must not appear unless offered.
     const only_server = handshake.Extensions{ .permessage_deflate = .{ .server_max_window_bits = 10 } };
     try std.testing.expectError(
         error.InvalidHttpRequest,

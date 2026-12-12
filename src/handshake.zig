@@ -371,17 +371,26 @@ fn extension_response_allowed(offer: Extensions, response: Extensions) bool {
     const offered = offer.permessage_deflate orelse return response.permessage_deflate == null;
     const selected = response.permessage_deflate orelse return true;
 
-    if (selected.server_no_context_takeover and !offered.server_no_context_takeover) return false;
-    if (selected.client_no_context_takeover and !offered.client_no_context_takeover) return false;
+    // RFC 7692 7.1.1.1: the server may add server_no_context_takeover even
+    // when the offer omitted it, but a requested flag must be honored.
+    if (offered.server_no_context_takeover and !selected.server_no_context_takeover) return false;
 
-    if (selected.server_max_window_bits != 0) {
-        if (offered.server_max_window_bits == 0) return false;
+    // RFC 7692 7.1.2.1: the server may add server_max_window_bits, but a
+    // requested limit must be present and no larger than the offer.
+    if (offered.server_max_window_bits != 0) {
+        if (selected.server_max_window_bits == 0) return false;
         if (selected.server_max_window_bits > offered.server_max_window_bits) return false;
     }
+
+    // RFC 7692 7.1.2.2: the server must not add client_max_window_bits when
+    // the offer omitted it, and the response caps the offered value.
     if (selected.client_max_window_bits != 0) {
         if (offered.client_max_window_bits == 0) return false;
         if (selected.client_max_window_bits > offered.client_max_window_bits) return false;
     }
+
+    // RFC 7692 7.1.1.2: an unsolicited client_no_context_takeover is valid;
+    // the offer only hints that the client supports it.
     return true;
 }
 
@@ -565,9 +574,11 @@ pub fn verify(
 ///
 /// An empty `expected_extensions` rejects every response extension, preserving
 /// the strict no-extension default. A non-empty offer accepts no response
-/// extension (the server declined) or a permessage-deflate response that is a
-/// permitted subset: response no-context flags must be implied by the offer and
-/// response window bits must be present in the offer and no larger.
+/// extension (the server declined) or a permessage-deflate response that
+/// satisfies RFC 7692: a requested `server_no_context_takeover` must be
+/// honored, a requested `server_max_window_bits` must be present and no larger,
+/// `client_max_window_bits` must not appear unless offered, and an unsolicited
+/// `client_no_context_takeover` or `server_max_window_bits` is allowed.
 pub fn verify_with_extensions(
     head: []const u8,
     expected_accept: []const u8,
