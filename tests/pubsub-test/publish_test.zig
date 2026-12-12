@@ -1,7 +1,7 @@
 const std = @import("std");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const pubsub = tachyon.pubsub;
 const ConnectionRig = support.ConnectionRig;
@@ -224,6 +224,15 @@ test "PubSub: publish rejects payloads aliasing the hub object or subscriptions"
     try std.testing.expectError(
         error.AliasedPayload,
         rig.hub.publish("room", hub_payload, .text),
+    );
+
+    // An offset inside the hub exercises the second range branch rather than
+    // the equal-start branch.
+    const hub_offset_payload: []u8 = std.mem.asBytes(&rig.hub)[1..2];
+    try std.testing.expect(!storage.overlaps(hub_offset_payload));
+    try std.testing.expectError(
+        error.AliasedPayload,
+        rig.hub.publish("room", hub_offset_payload, .text),
     );
     try std.testing.expectEqual(@as(usize, 0), fleet.rigs[0].ws.tx_pending());
     try std.testing.expectEqual(@as(usize, 0), fleet.rigs[0].ws.queued_frames());

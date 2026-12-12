@@ -149,10 +149,24 @@ Library commands:
 ```sh
 zig build                   # static library
 zig build test              # Debug and ReleaseSafe suites over tests/main.zig
+zig build test-debug        # Debug suite only, as used by scripts/mutate.py
+zig build coverage          # Debug suite under kcov; requires kcov on PATH
 zig build check             # type-check library and tests
+zig build fuzz --fuzz=1M     # bounded fuzzing per target on x86_64 Linux
+zig build sanitize          # ReleaseSafe suite under ThreadSanitizer on x86_64 Linux
+nix develop .#deep-check -c zig build valgrind -Dcpu=baseline
+python3 scripts/mutate.py --jobs 4  # operator mutation run from temporary copies
 zig build autobahn-server -Doptimize=ReleaseSafe  # repository-only Autobahn echo fixture
 zig fmt --check .           # formatting gate
 ```
+
+`zig build coverage` requires kcov on `PATH` and writes `zig-out/coverage`
+unless `-Dcoverage-dir` is set; it builds the Debug suite with the LLVM backend
+because kcov needs DWARF line tables. Zig does not compile unreferenced
+functions, so they are absent from the coverage denominator. `scripts/mutate.py`
+copies the working tree per job, mutates one operator at a time, and runs
+`zig build test-debug`; see [tests/README.md](tests/README.md#deep-checks) for
+its options and score definitions.
 
 The `autobahn-server` step builds and installs `zig-out/bin/tachyon-autobahn`
 without changing the default library-only `zig build`; it requires a full
@@ -223,9 +237,17 @@ contain no test blocks; do not add tests back to `src/`.
   case set `1-7, 9-10, and 12-13`. Groups 8 and 11 have no cases in the pinned
   testsuite, and the action's default list omits them, so the gate covers every
   case the suite ships. Compression groups 12-13 are enabled through negotiated
-  permessage-deflate fixture composition. Fuzzing and a full loopback echo suite
-  remain future work. A green run is evidence only for the configured case set,
-  not a full Autobahn or compression compliance claim.
+  permessage-deflate fixture composition. A green run is evidence only for the
+  configured case set, not a full Autobahn or compression compliance claim.
+- Regular tests replay every fuzz corpus. Active fuzzing, Valgrind, and
+  ThreadSanitizer run separately in the manual and weekly `deep-check.yml`
+  workflow. Fuzzing covers handshake and upgrade parsing, permessage-deflate
+  bounds and round trips, raw connection reads, message layers, and fragment
+  ordering; ThreadSanitizer reaches the two-task split, native echo, and
+  asynchronous upgrade tests in `tests/concurrency-test/`.
+- Loopback coverage exists in `tests/native-stream-test/` and as small
+  two-task exchanges in `tests/concurrency-test/`. A full loopback echo suite
+  remains future integration work.
 
 ## Security and Protocol Rules
 

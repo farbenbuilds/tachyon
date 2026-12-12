@@ -1,6 +1,6 @@
 const std = @import("std");
 const tachyon = @import("tachyon");
-const support = @import("../support.zig");
+const support = @import("support");
 
 const Deflater = tachyon.Deflater;
 const DeflaterStorage = tachyon.DeflaterStorage;
@@ -136,6 +136,44 @@ test "Deflate: empty message uses the canonical one-byte payload" {
     // A zero-length wire payload is also an empty message; the canonical sender
     // form remains the one-byte 0x00 payload above.
     try std.testing.expectEqual(@as(usize, 0), (try inflater.decompress(&.{}, &output)).len);
+}
+
+test "Deflate: sender accepts touching buffers and rejects empty or overlapping aliases" {
+    var sender_storage: DeflaterStorage = undefined;
+    var sender = try Deflater.init(&sender_storage, .{ .window_bits = 10 });
+
+    const message = "touch boundary";
+    const capacity = 2048;
+    const bound = try max_compressed_len(message.len);
+    try std.testing.expect(bound <= capacity);
+
+    // Input immediately before the output buffer: the ranges touch but do not
+    // overlap.
+    var after: [message.len + capacity]u8 = undefined;
+    @memcpy(after[0..message.len], message);
+    const after_wire = try sender.compress(after[0..message.len], after[message.len..]);
+    try std.testing.expect(after_wire.len <= bound);
+
+    // Input immediately after the output buffer: the ranges touch on the
+    // other side.
+    var before: [capacity + message.len]u8 = undefined;
+    @memcpy(before[capacity..][0..message.len], message);
+    const before_wire = try sender.compress(before[capacity..][0..message.len], before[0..capacity]);
+    try std.testing.expectEqual(after_wire.len, before_wire.len);
+
+    // One overlapping byte before the output is rejected.
+    var overlap: [capacity + message.len]u8 = undefined;
+    @memcpy(overlap[capacity - 1 ..][0..message.len], message);
+    try std.testing.expectError(
+        error.AliasedBuffer,
+        sender.compress(overlap[capacity - 1 ..][0..message.len], overlap[0..capacity]),
+    );
+
+    // An empty input slice never aliases, even when its pointer sits inside
+    // the output buffer.
+    var empty_output: [8]u8 = undefined;
+    const empty_wire = try sender.compress(empty_output[3..3], &empty_output);
+    try std.testing.expectEqualSlices(u8, &.{0x00}, empty_wire);
 }
 
 test "Deflate: context takeover carries history across three messages" {

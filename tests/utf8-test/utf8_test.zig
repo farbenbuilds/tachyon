@@ -2,11 +2,12 @@ const std = @import("std");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const utf8 = tachyon.utf8;
 const Frame = tachyon.Frame;
 const read_failed_stream = support.read_failed_stream;
+const fuzz_max_len = 256;
 
 fn validate_utf8_across_split(bytes: []const u8, split_at: usize) zslay.Error!void {
     var state: utf8.State = .{};
@@ -282,6 +283,58 @@ test "UTF-8: streaming result matches std.unicode for random inputs" {
     }
 }
 
+test "UTF-8: fuzz streaming validation against std.unicode" {
+    try std.testing.fuzz({}, fuzz_utf8_across_split, .{
+        .corpus = &.{
+            support.fuzz_seed(&.{ .{ .slice = "A\xc2\xa2\xe2\x82\xac" }, .{ .index = 4 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xf0\x90\x8d\x88" }, .{ .index = 2 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xe2\x28\xa1" }, .{ .index = 1 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xed\xa0\x80" }, .{ .index = 1 } }),
+            support.fuzz_seed(&.{ .{ .slice = "\xf0\x90\x8d" }, .{ .index = 2 } }),
+            support.fuzz_seed(&.{ .{ .slice = "" }, .{ .index = 0 } }),
+            split_seed("A\xf0\x9f\x92\xa9B", 0),
+            split_seed("A\xf0\x9f\x92\xa9B", 1),
+            split_seed("A\xf0\x9f\x92\xa9B", 2),
+            split_seed("A\xf0\x9f\x92\xa9B", 3),
+            split_seed("A\xf0\x9f\x92\xa9B", 4),
+            split_seed("A\xf0\x9f\x92\xa9B", 5),
+            split_seed("A\xf0\x9f\x92\xa9B", 6),
+            split_seed("\xf4\x8f\xbf\xbf", 0),
+            split_seed("\xf4\x8f\xbf\xbf", 1),
+            split_seed("\xf4\x8f\xbf\xbf", 2),
+            split_seed("\xf4\x8f\xbf\xbf", 3),
+            split_seed("\xf4\x8f\xbf\xbf", 4),
+            split_seed("\xc0\x80", 1),
+            split_seed("\xe0\x80\x80", 1),
+            split_seed("\xe0\x80\x80", 2),
+            split_seed("\xf0\x80\x80\x80", 1),
+            split_seed("\xf0\x80\x80\x80", 2),
+            split_seed("\xed\xbf\xbf", 1),
+            split_seed("\xf4\x90\x80\x80", 1),
+            split_seed("\xf4\x90\x80\x80", 2),
+            split_seed("\xf5\x80\x80\x80", 1),
+            split_seed("\xf7\xbf\xbf\xbf", 1),
+        },
+    });
+}
+
+fn split_seed(comptime bytes: []const u8, comptime split_at: u64) []const u8 {
+    return support.fuzz_seed(&.{ .{ .slice = bytes }, .{ .index = split_at } });
+}
+
+fn fuzz_utf8_across_split(_: void, smith: *std.testing.Smith) !void {
+    var buffer: [fuzz_max_len]u8 = undefined;
+    const bytes_len = smith.slice(&buffer);
+    const bytes = buffer[0..bytes_len];
+    const split_at = smith.index(bytes.len + 1);
+
+    if (std.unicode.utf8ValidateSlice(bytes)) {
+        try validate_utf8_across_split(bytes, split_at);
+    } else {
+        try std.testing.expectError(error.InvalidUtf8, validate_utf8_across_split(bytes, split_at));
+    }
+}
+
 test "UTF-8: Frame.is_utf8 validates unmasked payloads and rejects ciphertext" {
     const valid = "A\xc2\xa2\xe2\x82\xac\xf0\x9f\x92\xa9";
     const invalid = "\xe2\x28\xa1";
@@ -376,4 +429,13 @@ test "UTF-8: every partition of short valid and invalid messages agrees" {
             try std.testing.expectError(error.InvalidUtf8, validate_utf8_partition(bytes, @intCast(mask)));
         }
     }
+}
+
+test "UTF-8: a carried complete sequence rejects another feed" {
+    var state: utf8.State = .{
+        .carry = .{ 0xc2, 0xa2, 0 },
+        .carry_len = 2,
+    };
+
+    try std.testing.expectError(error.InvalidUtf8, state.feed(""));
 }

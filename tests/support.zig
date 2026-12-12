@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
@@ -9,6 +10,120 @@ const split = tachyon.split;
 pub const Frame = frame.Frame;
 pub const MaskingKey = frame.MaskingKey;
 
+/// One value in a hand-written `std.testing.Smith` corpus seed.
+///
+/// The encoding matches Zig 0.17.1's replay decoder: `slice` writes a
+/// little-endian u32 length followed by the bytes, and `index`/`flag` write a
+/// little-endian u64. `bytes` appends a fixed-size value with no length prefix.
+pub const FuzzSeedPart = union(enum) {
+    slice: []const u8,
+    index: u64,
+    flag: bool,
+    bytes: []const u8,
+};
+
+/// Encodes Smith calls in the order the fuzz target makes them.
+pub fn fuzz_seed(comptime parts: []const FuzzSeedPart) []const u8 {
+    const seed = comptime build: {
+        var total: usize = 0;
+        for (parts) |part| {
+            total += switch (part) {
+                .slice => |bytes| 4 + bytes.len,
+                .index, .flag => 8,
+                .bytes => |bytes| bytes.len,
+            };
+        }
+
+        var encoded: [total]u8 = undefined;
+        var offset: usize = 0;
+        for (parts) |part| switch (part) {
+            .slice => |bytes| {
+                std.mem.writeInt(u32, encoded[offset..][0..4], @intCast(bytes.len), .little);
+                @memcpy(encoded[offset + 4 ..][0..bytes.len], bytes);
+                offset += 4 + bytes.len;
+            },
+            .index => |value| {
+                std.mem.writeInt(u64, encoded[offset..][0..8], value, .little);
+                offset += 8;
+            },
+            .flag => |value| {
+                std.mem.writeInt(u64, encoded[offset..][0..8], @intFromBool(value), .little);
+                offset += 8;
+            },
+            .bytes => |bytes| {
+                @memcpy(encoded[offset..][0..bytes.len], bytes);
+                offset += bytes.len;
+            },
+        };
+        break :build encoded;
+    };
+    return &seed;
+}
+
+/// Connection option fields the connection and message fuzz targets vary.
+pub const FuzzOptions = struct {
+    allow_rsv1: bool = false,
+    auto_pong: bool = true,
+    auto_close: bool = true,
+    auto_apply_mask: bool = true,
+    writev: bool = true,
+    writev_threshold: usize = connection.default_writev_threshold,
+};
+
+/// Seed values for `fuzz_connection_seed`; the threshold is an index.
+pub const SeedOptions = struct {
+    allow_rsv1: bool = false,
+    auto_pong: bool = true,
+    auto_close: bool = true,
+    auto_apply_mask: bool = true,
+    writev: bool = true,
+    writev_threshold_index: u64 = 3,
+};
+
+/// Writev thresholds selected by the fuzz targets.
+pub const fuzz_writev_thresholds = [_]usize{ 0, 1, 16, 1024 };
+
+/// Reads the option fields in the order `fuzz_connection_seed` encodes them.
+pub fn read_fuzz_options(smith: *std.testing.Smith) FuzzOptions {
+    return .{
+        .allow_rsv1 = smith.boolWeighted(1, 1),
+        .auto_pong = smith.boolWeighted(1, 1),
+        .auto_close = smith.boolWeighted(1, 1),
+        .auto_apply_mask = smith.boolWeighted(1, 1),
+        .writev = smith.boolWeighted(1, 1),
+        .writev_threshold = fuzz_writev_thresholds[smith.index(fuzz_writev_thresholds.len)],
+    };
+}
+
+/// Encodes a wire slice, a `max_message_choices` index, and option fields.
+pub fn fuzz_connection_seed(
+    comptime bytes: []const u8,
+    comptime max_message_index: u64,
+    comptime options: SeedOptions,
+) []const u8 {
+    return fuzz_seed(&.{
+        .{ .slice = bytes },
+        .{ .index = max_message_index },
+        .{ .flag = options.allow_rsv1 },
+        .{ .flag = options.auto_pong },
+        .{ .flag = options.auto_close },
+        .{ .flag = options.auto_apply_mask },
+        .{ .flag = options.writev },
+        .{ .index = options.writev_threshold_index },
+    });
+}
+
+/// Reports whether `slice` is fully contained in `container` without wrapping.
+pub fn is_within(slice: []const u8, container: []const u8) bool {
+    if (slice.len == 0) return true;
+    const container_start = @intFromPtr(container.ptr);
+    const slice_start = @intFromPtr(slice.ptr);
+    if (slice_start < container_start) return false;
+    const offset = slice_start - container_start;
+    if (offset > container.len) return false;
+    return slice.len <= container.len - offset;
+}
+
 /// Fills `bytes` with a deterministic pseudo-random sequence from `seed`.
 pub fn fill_deterministic(bytes: []u8, seed: u64) void {
     var state = seed;
@@ -16,6 +131,99 @@ pub fn fill_deterministic(bytes: []u8, seed: u64) void {
         state = state *% 6364136223846793005 +% 1442695040888963407;
         byte.* = @truncate(state >> 33);
     }
+}
+
+/// Concurrency tests over a loopback pair must fail instead of hanging when a
+/// peer stops making progress. A task that blocks on a socket it can never
+/// drain would otherwise hold the whole suite until the harness kills it.
+pub const loopback_watchdog_seconds = 3;
+
+/// Socket send and receive deadline in seconds.
+///
+/// The deadline outlives the watchdog so the watchdog's shutdown wins the race
+/// and reports an end of stream instead of a socket timeout.
+pub const loopback_socket_timeout_seconds = 5;
+
+/// One loopback TCP pair opened through the caller's `std.Io`.
+///
+/// The listening backlog lets `connect` complete before `accept`, so a caller
+/// can open the pair without a helper thread. Both stream handles carry a send
+/// and receive timeout on POSIX targets so a peer that never drains wakes the
+/// blocked side.
+pub const LoopbackPair = struct {
+    listener: std.Io.net.Server,
+    client: std.Io.net.Stream,
+    server: std.Io.net.Stream,
+
+    pub fn open(io: std.Io) !LoopbackPair {
+        const bind_address = try std.Io.net.IpAddress.parse("127.0.0.1", 0);
+        var listener = try bind_address.listen(io, .{});
+        errdefer listener.deinit(io);
+
+        const connect_address = try std.Io.net.IpAddress.parse("127.0.0.1", listener.socket.address.getPort());
+        const client = try connect_address.connect(io, .{ .mode = .stream });
+        errdefer client.close(io);
+        set_socket_timeouts(client);
+
+        const server = try listener.accept(io);
+        errdefer server.close(io);
+        set_socket_timeouts(server);
+
+        return .{ .listener = listener, .client = client, .server = server };
+    }
+
+    pub fn close(self: *LoopbackPair, io: std.Io) void {
+        self.client.close(io);
+        self.server.close(io);
+        self.listener.deinit(io);
+    }
+};
+
+fn set_socket_timeouts(stream: std.Io.net.Stream) void {
+    if (comptime builtin.os.tag == .linux) {
+        const timeout: std.posix.timeval = .{ .sec = loopback_socket_timeout_seconds, .usec = 0 };
+        std.posix.setsockopt(
+            stream.socket.handle,
+            std.posix.SOL.SOCKET,
+            std.posix.SO.RCVTIMEO,
+            std.mem.asBytes(&timeout),
+        ) catch {};
+        std.posix.setsockopt(
+            stream.socket.handle,
+            std.posix.SOL.SOCKET,
+            std.posix.SO.SNDTIMEO,
+            std.mem.asBytes(&timeout),
+        ) catch {};
+    }
+}
+
+/// Shuts both loopback sockets down once a concurrency test overruns.
+///
+/// A task blocked on a read cannot observe a peer that already returned an
+/// error or a stuck protocol state; shutting the sockets down turns the block
+/// into an end of stream so every future settles. The sleep is a cancellation
+/// point: the test cancels this future after the work futures settle.
+pub const LoopbackWatchdog = struct {
+    io: std.Io,
+    streams: [2]std.Io.net.Stream,
+
+    pub fn init(io: std.Io, pair: *const LoopbackPair) LoopbackWatchdog {
+        return .{ .io = io, .streams = .{ pair.client, pair.server } };
+    }
+
+    pub fn run(self: *LoopbackWatchdog) void {
+        std.Io.sleep(
+            self.io,
+            .fromSeconds(loopback_watchdog_seconds),
+            .awake,
+        ) catch return;
+        for (self.streams) |stream| stream.shutdown(self.io, .both) catch {};
+    }
+};
+
+/// Wakes a peer blocked on this transport after the owning task fails.
+pub fn shutdown_transport(transport: *tachyon.native_stream.Transport) void {
+    transport.reader_state.stream.shutdown(transport.io, .both) catch {};
 }
 
 /// Test-only stream that always fails a read.
@@ -212,6 +420,64 @@ pub fn next_wire_frame(bytes: []const u8, index: *usize) !WireFrame {
         .consumed = consumed,
     };
 }
+
+/// Expected automatic replies in one observation window.
+pub const ReplyPolicy = struct {
+    /// A pong reply is allowed in this window.
+    allow_pong: bool = true,
+    /// A close reply is allowed in this window.
+    allow_close: bool = true,
+    /// Replies carry a mask, matching a client with auto mask enabled.
+    masked: bool = false,
+};
+
+/// True when the connection can emit an automatic reply for this role.
+pub fn connection_reply_policy(role: connection.Role, options: FuzzOptions, was_closed: bool) ReplyPolicy {
+    const reply_capable = role != .client or options.auto_apply_mask;
+    return .{
+        .allow_pong = options.auto_pong and reply_capable and !was_closed,
+        .allow_close = options.auto_close and reply_capable and !was_closed,
+        .masked = role == .client and options.auto_apply_mask,
+    };
+}
+
+/// Parses the wire bytes written since `checked_len` and checks reply shape.
+pub fn check_replies(written: []const u8, checked_len: *usize, policy: ReplyPolicy) !void {
+    var index = checked_len.*;
+    while (index < written.len) {
+        const reply = try next_wire_frame(written, &index);
+        const opcode = frame.OpCode.from_wire(reply.header.header.opcode) orelse
+            return error.TestUnexpectedResult;
+        switch (opcode) {
+            .pong => try std.testing.expect(policy.allow_pong),
+            .close => try std.testing.expect(policy.allow_close),
+            else => return error.TestUnexpectedResult,
+        }
+        try std.testing.expect(reply.header.header.fin);
+        try std.testing.expect(reply.payload.len <= 125);
+        try std.testing.expectEqual(policy.masked, reply.header.header.mask);
+    }
+    checked_len.* = index;
+}
+
+/// Seed frames shared by the connection and message fuzz targets.
+pub const seed_masked_text_hi = [_]u8{ 0x81, 0x82, 0x01, 0x02, 0x03, 0x04, 'i', 'k' };
+pub const seed_masked_fragmented_text = [_]u8{
+    0x01, 0x82, 0x05, 0x06, 0x07, 0x08, 'm', 'c',
+    0x80, 0x83, 0x05, 0x06, 0x07, 0x08, 'i', 'j',
+    'h',
+};
+pub const seed_masked_close_1000 = [_]u8{ 0x88, 0x82, 0x01, 0x02, 0x03, 0x04, 0x02, 0xea };
+pub const seed_masked_invalid_utf8 = [_]u8{ 0x81, 0x82, 0x01, 0x02, 0x03, 0x04, 0xfe, 0x60 };
+pub const seed_masked_rsv1_text = [_]u8{ 0xc1, 0x82, 0x01, 0x02, 0x03, 0x04, 'i', 'k' };
+pub const seed_masked_rsv1_invalid_utf8 = [_]u8{ 0xc1, 0x82, 0x01, 0x02, 0x03, 0x04, 0xfe, 0x60 };
+pub const seed_masked_rsv1_fragmented_text = [_]u8{
+    0x41, 0x82, 0x05, 0x06, 0x07, 0x08, 'm', 'c',
+    0x80, 0x83, 0x05, 0x06, 0x07, 0x08, 'i', 'j',
+    'h',
+};
+pub const seed_unmasked_text_hi = [_]u8{ 0x81, 0x02, 'h', 'i' };
+pub const seed_truncated_mask_header = [_]u8{ 0x81, 0x83, 0x01, 0x02 };
 
 /// Caller-owned connection storage plus a recording writer.
 pub fn ConnectionRig(

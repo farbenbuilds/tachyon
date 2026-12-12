@@ -2,7 +2,7 @@ const std = @import("std");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const Frame = tachyon.Frame;
 const connection = tachyon.connection;
@@ -325,6 +325,35 @@ test "Connection: send_control rejects composition-buffer aliases" {
         server.ws.send_control(Frame.ping(server.write_buffer[0..1])),
     );
     try std.testing.expectEqual(@as(usize, 0), server.ws.tx_pending());
+
+    const node_bytes: []u8 = std.mem.sliceAsBytes(server.tx_nodes[0..]);
+    try std.testing.expectError(
+        error.InvalidLength,
+        server.ws.send_control(Frame.ping(node_bytes[0..1])),
+    );
+    try std.testing.expectEqual(@as(usize, 0), server.ws.tx_pending());
+}
+
+test "Connection: write_frame stops application controls at the data capacity" {
+    var empty = std.Io.Reader.fixed("");
+    var server: ConnectionRig(16, 2, 64, 8, 0, 64) = .{};
+    try server.init(&empty, .{
+        .role = .server,
+        .options = .{
+            .backpressure = .{
+                .high_water_bytes = 8,
+                .high_water_frames = 1,
+            },
+        },
+    });
+
+    var data = [_]u8{'d'};
+    try server.ws.enqueue_frame(Frame.text(&data));
+    try std.testing.expectEqual(@as(usize, 1), server.ws.tx_pending());
+
+    var pong_payload = [_]u8{'p'};
+    try std.testing.expectError(error.WouldBlock, server.ws.write_frame(Frame.pong(&pong_payload)));
+    try std.testing.expectEqual(@as(usize, 1), server.ws.tx_pending());
 }
 
 test "Connection: QueueFull rolls back the watermark charge" {

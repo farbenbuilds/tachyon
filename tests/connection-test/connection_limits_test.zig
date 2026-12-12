@@ -2,7 +2,7 @@ const std = @import("std");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const connection = tachyon.connection;
 const Frame = tachyon.Frame;
@@ -410,6 +410,19 @@ test "WebSocket: tx nodes are required for automatic replies" {
         &writer.writer,
         storage,
         .{ .role = .server },
+    ));
+
+    try std.testing.expectError(error.InvalidLength, connection.WebSocket.init(
+        &empty,
+        &writer.writer,
+        storage,
+        .{ .role = .server, .options = .{ .auto_pong = true, .auto_close = false } },
+    ));
+    try std.testing.expectError(error.InvalidLength, connection.WebSocket.init(
+        &empty,
+        &writer.writer,
+        storage,
+        .{ .role = .server, .options = .{ .auto_pong = false, .auto_close = true } },
     ));
 
     var ws = try connection.WebSocket.init(

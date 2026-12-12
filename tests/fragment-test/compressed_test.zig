@@ -48,3 +48,33 @@ test "Fragments: plain text still validates and continuation RSV1 is rejected" {
         fragments.accumulate(Frame.init_rsv1(true, .continuation, true, null, &second)),
     );
 }
+
+test "Fragments: compressed tracking starts clear and resets" {
+    var buffer: [8]u8 = undefined;
+    var fragments = Fragments.init(&buffer);
+    try std.testing.expect(!fragments.compressed);
+
+    var payload = [_]u8{'a'};
+    try std.testing.expectEqual(
+        @as(?Frame, null),
+        try fragments.accumulate(Frame.init_rsv1(false, .binary, true, null, &payload)),
+    );
+    try std.testing.expect(fragments.compressed);
+
+    fragments.reset();
+    try std.testing.expect(!fragments.compressed);
+    try std.testing.expect(fragments.is_idle());
+}
+
+test "Fragments: a first fragment exactly filling the buffer is accepted" {
+    var buffer: [4]u8 = undefined;
+    var fragments = Fragments.init(&buffer);
+    var payload = [_]u8{ 'a', 'b', 'c', 'd' };
+
+    try std.testing.expectEqual(
+        @as(?Frame, null),
+        try fragments.accumulate(Frame.init(false, .binary, null, &payload)),
+    );
+    try std.testing.expectEqualSlices(u8, &payload, buffer[0..4]);
+    try std.testing.expectEqual(@as(usize, 4), fragments.message_len());
+}

@@ -2,7 +2,7 @@ const std = @import("std");
 const zslay = @import("zslay");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const fragment = tachyon.fragment;
 const frame = tachyon.frame;
@@ -232,6 +232,16 @@ test "FragmentCollector: init rejects max_message_size above zslay MaxPayloadLen
             error.InvalidLength,
             fragment.FragmentCollector.init(&reader, &frame_buffer, &message_buffer, .client, too_large),
         );
+
+        const exact: usize = @intCast(zslay.MaxPayloadLen);
+        var collector = try fragment.FragmentCollector.init(
+            &reader,
+            &frame_buffer,
+            &message_buffer,
+            .client,
+            exact,
+        );
+        _ = &collector;
     }
 }
 

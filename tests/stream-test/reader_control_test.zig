@@ -1,7 +1,7 @@
 const std = @import("std");
 const tachyon = @import("tachyon");
 
-const support = @import("../support.zig");
+const support = @import("support");
 
 const message = tachyon.stream;
 const connection = tachyon.connection;
@@ -540,4 +540,26 @@ test "Stream: incomplete fragmented message after a read failure stays aborted" 
     try std.testing.expect(chunks.is_idle());
     try std.testing.expectError(error.UnexpectedEOF, chunks.next());
     try std.testing.expect(chunks.is_idle());
+}
+
+test "Stream: ConnectionClosed is returned without latching" {
+    var stream: EncodedStream(32) = .{};
+    var first_ping = [_]u8{'?'};
+    var second_ping = [_]u8{'!'};
+    try append_masked(&stream, Frame.ping(&first_ping), .{ 0x10, 0x20, 0x30, 0x40 });
+    try append_masked(&stream, Frame.ping(&second_ping), .{ 0x50, 0x60, 0x70, 0x80 });
+
+    var reader = stream.reader();
+    var rig: ConnectionRig(16, 2, 64, 8, 0, 32) = .{};
+    try rig.init(&reader, .{ .role = .server });
+    var chunks = message.MessageReader.init(&rig.ws);
+
+    var close_storage: [2]u8 = undefined;
+    try rig.ws.write_frame(try Frame.close(1000, "", &close_storage));
+
+    try std.testing.expectError(error.ConnectionClosed, chunks.next());
+    const seek_after_first = reader.seek;
+    try std.testing.expectError(error.ConnectionClosed, chunks.next());
+    try std.testing.expectEqual(seek_after_first + 7, reader.seek);
+    try std.testing.expect(!chunks.is_closed());
 }
