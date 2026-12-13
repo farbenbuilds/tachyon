@@ -98,6 +98,10 @@ is manual and weekly, not a PR gate.
 
 ## C API
 
+The Zig module `tachyon` can be used alongside `libtachyon.a`. Ordinary Zig
+imports leave C exports to the archive. Explicitly referencing `tachyon.c_api`
+emits those exports in that Zig compilation unit.
+
 Revision 1 of the C ABI is a zero-allocation wrapper over the connection,
 UTF-8, and handshake layers. Build and install it with `zig build`:
 

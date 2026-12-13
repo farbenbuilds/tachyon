@@ -63,7 +63,7 @@ static const unsigned char client_input[] = {
 
 int main(void) {
     assert(tachyon_abi_version() == TACHYON_ABI_VERSION);
-    assert(strcmp(tachyon_version_string(), "0.1.5") == 0);
+    assert(strcmp(tachyon_version_string(), "0.1.6") == 0);
 
     assert(tachyon_conn_get_size() > 0);
     assert(tachyon_conn_get_size() <= sizeof(conn_storage));

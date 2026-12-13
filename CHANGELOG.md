@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project follows semantic versioning.
 
+## [0.1.6] - 2026-12-13
+
+### Fixed
+
+- Ordinary Zig imports of `tachyon` no longer emit C symbols, preventing duplicate
+  definitions when linking multiple Zig consumers. Explicit use of `tachyon.c_api`
+  and the static archive `libtachyon.a` still provide all 26 C exports.
+
 ## [0.1.5] - 2026-12-12
 
 ### Added
